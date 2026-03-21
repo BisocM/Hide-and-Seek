@@ -8,25 +8,36 @@ local M = HS.domain.model
 local I = HS.domain.reducers.internal
 local E = HS.domain.events
 
+--- @param dst table The destination array to append to
+--- @param src table|nil The source array to append from
+--- @return nil
 local function appendAll(dst, src)
 	if HS.util and HS.util.table and HS.util.table.appendAll then
 		HS.util.table.appendAll(dst, src)
 		return
 	end
-	for i = 1, #(src or {}) do
-		dst[#dst + 1] = src[i]
+	if type(src) == "table" then
+		for i = 1, #src do
+			dst[#dst + 1] = src[i]
+		end
 	end
 end
 
+--- @param names table|nil The player names lookup table
+--- @param pid number The player ID to look up
+--- @return string The player display name, or empty string if not found
 local function resolveName(names, pid)
 	if type(names) ~= "table" then return "" end
 	return tostring(names[tonumber(pid) or 0] or "")
 end
 
+--- @return string The mimic prop ability identifier
 local function mimicId()
 	return ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop")
 end
 
+--- @param ctx table|nil The reducer context containing abilityDefs
+--- @return number The mimic ability cooldown in seconds
 local function mimicCooldownSeconds(ctx)
 	local defs = type(ctx and ctx.abilityDefs) == "table" and ctx.abilityDefs or nil
 	local def = defs and defs[mimicId()] or nil
@@ -36,6 +47,11 @@ local function mimicCooldownSeconds(ctx)
 	return math.max(0, tonumber(def and def.cooldownSeconds) or 0)
 end
 
+--- @param st table The game state (mutated in place)
+--- @param playerId number The player whose mimic state to break
+--- @param now number The current server timestamp
+--- @param cooldownSeconds number The cooldown to apply after breaking mimic
+--- @return boolean True if the mimic state was active and broken
 local function breakMimic(st, playerId, now, cooldownSeconds)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then
@@ -60,6 +76,10 @@ local function breakMimic(st, playerId, now, cooldownSeconds)
 	return true
 end
 
+--- @param st table The game state (mutated in place)
+--- @param tickInput table The tick input containing hurts array and now timestamp
+--- @param ctx table|nil The reducer context
+--- @return table An array of events produced by processing hurts
 local function handleHurts(st, tickInput, ctx)
 	local events = {}
 	local hurts = type(tickInput) == "table" and tickInput.hurts or nil
@@ -86,6 +106,10 @@ local function handleHurts(st, tickInput, ctx)
 	return events
 end
 
+--- @param st table The game state (mutated in place)
+--- @param tickInput table The tick input containing deaths array and now timestamp
+--- @param ctx table|nil The reducer context
+--- @return table An array of events produced by processing deaths
 local function handleDeaths(st, tickInput, ctx)
 	local events = {}
 	local deaths = type(tickInput) == "table" and tickInput.deaths or nil
@@ -120,12 +144,12 @@ local function handleDeaths(st, tickInput, ctx)
 				if victim.team == HS.const.TEAM_HIDERS then
 					-- tagOnlyMode: block seeker→hider damage kills (restore health)
 					local attackerIsSeeker = attacker and attacker.team == HS.const.TEAM_SEEKERS and attacker.out ~= true
-					if st.settings and st.settings.tagOnlyMode == true and method ~= "self" and attackerIsSeeker then
+					if st.settings and st.settings.tagOnlyMode == true then
 						events[#events + 1] = {
 							type = E.SRV_RESTORE_HEALTH,
 							payload = { playerId = victimId, health = 1.0 },
 						}
-					elseif st.settings and st.settings.taggingEnabled ~= true and st.settings.infectionMode == true then
+					elseif st.settings and st.settings.infectionMode == true then
 						victim.team = HS.const.TEAM_SEEKERS
 						victim.out = false
 						events[#events + 1] = {
@@ -166,7 +190,7 @@ local function handleDeaths(st, tickInput, ctx)
 					local graceEndsAt = tonumber(st.seekerGraceEndsAt) or 0
 					local graceExpired = graceEndsAt <= 0 or now >= graceEndsAt
 					local canKill = st.settings and st.settings.allowHidersKillSeekers == true and st.settings.tagOnlyMode ~= true and graceExpired
-					local isSelfOrEnv = method == "self" or attackerId <= 0
+					local isSelfOrEnv = method == "self" or attackerId <= 0 or attacker == nil
 					if attackerIsHider and canKill then
 						-- Hider legitimately kills seeker
 						victim.out = true
@@ -207,6 +231,10 @@ local function handleDeaths(st, tickInput, ctx)
 	return events
 end
 
+--- @param st table The game state (mutated in place)
+--- @param now number The current server timestamp
+--- @param ctx table|nil The reducer context
+--- @return nil
 local function pruneMimicState(st, now, ctx)
 	local cd = mimicCooldownSeconds(ctx)
 	if st.phase ~= HS.const.PHASE_HIDING and st.phase ~= HS.const.PHASE_SEEKING then
@@ -234,6 +262,12 @@ local function pruneMimicState(st, now, ctx)
 	end
 end
 
+--- @summary Apply a tick update to the game state, processing hurts, deaths, phase transitions, and round logic.
+--- @param state table The current game state
+--- @param tickInput table The tick input with now, hurts, deaths, and playerNames
+--- @param ctx table|nil The reducer context with now timestamp and abilityDefs
+--- @return table The new game state after the tick
+--- @return table An array of events produced by the tick
 function T.reduce(state, tickInput, ctx)
 	local st = M.clone(state or {})
 	local events = {}

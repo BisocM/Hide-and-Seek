@@ -4,13 +4,24 @@ HS.cli.abilities = HS.cli.abilities or {}
 
 local C = HS.cli.abilities
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @return number The current timestamp
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -18,6 +29,8 @@ local function now()
 	return (HS.engine and HS.engine.now and HS.engine.now()) or 0
 end
 
+--- @param dir table|any The raw direction vector to normalize
+--- @return table A normalized horizontal direction vector
 local function normalizeHorizontalDir(dir)
 	if type(dir) ~= "table" then return Vec(0, 0, -1) end
 	local d = Vec(tonumber(dir[1]) or 0, 0, tonumber(dir[3]) or 0)
@@ -27,6 +40,8 @@ local function normalizeHorizontalDir(dir)
 	return VecNormalize(d)
 end
 
+--- @param fx table The VFX helper table with lightenColor method
+--- @return nil
 local function configureBackParticles(fx)
 	local tc = teamsGetColor(HS.const.TEAM_HIDERS)
 	local r, g, b = fx.lightenColor(tc)
@@ -43,6 +58,10 @@ local function configureBackParticles(fx)
 	ParticleCollide(0)
 end
 
+--- @param baseFeetPos table The world position at the player's feet
+--- @param dir table The horizontal direction vector
+--- @param intensity number|nil The particle intensity multiplier
+--- @return nil
 local function spawnBackColumnAt(baseFeetPos, dir, intensity)
 	intensity = clamp(intensity or 1.0, 0.2, 2.0)
 	dir = normalizeHorizontalDir(dir)
@@ -70,6 +89,10 @@ local function spawnBackColumnAt(baseFeetPos, dir, intensity)
 	end
 end
 
+--- @param pid number The player ID to spawn particles behind
+--- @param dir table The horizontal direction vector
+--- @param intensity number|nil The particle intensity multiplier
+--- @return nil
 local function spawnBackColumn(pid, dir, intensity)
 	if type(pid) ~= "number" or pid <= 0 or not IsPlayerValid(pid) then return end
 	local tr = GetPlayerTransform(pid)
@@ -79,6 +102,10 @@ end
 
 local Dash = {}
 
+--- @summary Spawn one-shot dash VFX particles.
+--- @param ev table|nil The VFX event containing pid, dir, and pos fields
+--- @param fx table The VFX helper table
+--- @return nil
 function Dash.vfx(ev, fx)
 	if not ev then return end
 	configureBackParticles(fx)
@@ -93,6 +120,11 @@ function Dash.vfx(ev, fx)
 	end
 end
 
+--- @summary Initialize a continuous dash particle emitter.
+--- @param ev table|nil The VFX event with pid and dir fields
+--- @param _fx table The VFX helper table (unused)
+--- @param allocEmitter function|nil Allocator returning a fresh emitter table
+--- @return table|nil The initialized emitter, or nil if invalid
 function Dash.startFx(ev, _fx, allocEmitter)
 	if not ev then return nil end
 	local pid = tonumber(ev.pid) or 0
@@ -115,6 +147,13 @@ function Dash.startFx(ev, _fx, allocEmitter)
 	return em
 end
 
+--- @summary Tick an active dash particle emitter each frame.
+--- @param em table The active emitter state
+--- @param _dt number Delta time since last tick
+--- @param nowT number The current timestamp
+--- @param fx table The VFX helper table
+--- @param ctx table|nil The tick context with frame counter
+--- @return nil
 function Dash.tickFx(em, _dt, nowT, fx, ctx)
 	local pid = tonumber(em and em.pid) or 0
 	if pid == 0 or not IsPlayerValid(pid) then
@@ -166,6 +205,9 @@ function Dash.tickFx(em, _dt, nowT, fx, ctx)
 	em.nextAt = nextAt
 end
 
+--- @param id string The ability identifier
+--- @param impl table The ability implementation table
+--- @return boolean True if registration succeeded
 local function register(id, impl)
 	if type(C.register) == "function" then
 		return C.register(id, impl)

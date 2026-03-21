@@ -7,6 +7,7 @@ local P = HS.presentation.client.runtime
 
 P._vfx = P._vfx or {}
 
+--- @return number The current timestamp
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -14,12 +15,18 @@ local function now()
 	return (HS.engine and HS.engine.now and HS.engine.now()) or 0
 end
 
+--- @param q table The queue array to trim
+--- @param maxN number The maximum allowed queue length
+--- @return nil
 local function trimQueue(q, maxN)
 	while #q > maxN do
 		table.remove(q, 1)
 	end
 end
 
+--- @param message string|table The message key, table with key field, or plain string
+--- @param params table|nil Optional parameters for localization
+--- @return string The resolved display text
 local function resolveMessage(message, params)
 	if type(message) == "table" and message.key and HS.t then
 		return HS.t(message.key, params or message.params)
@@ -30,6 +37,8 @@ local function resolveMessage(message, params)
 	return tostring(message or "")
 end
 
+--- @param t table The array to clear
+--- @return nil
 local function clearArray(t)
 	if HS.util and HS.util.table and HS.util.table.clearArray then
 		HS.util.table.clearArray(t)
@@ -40,6 +49,8 @@ local function clearArray(t)
 	end
 end
 
+--- @param teamId number The team identifier
+--- @return string The localized team name
 local function teamName(teamId)
 	if HS.select and HS.select.teamNameKey and HS.t then
 		return HS.t(HS.select.teamNameKey(teamId))
@@ -49,6 +60,8 @@ local function teamName(teamId)
 	return "Team"
 end
 
+--- @param teamId number The team identifier
+--- @return table The RGBA color table for the team
 local function teamColor(teamId)
 	if teamId == HS.const.TEAM_SEEKERS and type(COLOR_TEAM_2) == "table" then
 		return { COLOR_TEAM_2[1] or 0.8, COLOR_TEAM_2[2] or 0.25, COLOR_TEAM_2[3] or 0.2, COLOR_TEAM_2[4] or 1 }
@@ -67,6 +80,8 @@ local function teamColor(teamId)
 	return { 1, 1, 1 }
 end
 
+--- @param map table A map with numeric keys representing player IDs
+--- @return table Sorted array of player IDs
 local function sortedIdsFromMap(map)
 	local ids = {}
 	if type(map) ~= "table" then return ids end
@@ -80,6 +95,8 @@ local function sortedIdsFromMap(map)
 	return ids
 end
 
+--- @param vm table The match view model
+--- @return nil
 local function syncSetupUiState(vm)
 	if type(shared) ~= "table" or type(vm) ~= "table" then
 		return
@@ -132,6 +149,8 @@ local function syncSetupUiState(vm)
 	end
 end
 
+--- @summary Initialize the client-side presentation runtime and all sub-controllers.
+--- @return nil
 function P.init()
 	P._vfx = {}
 	if type(hudInit) == "function" then
@@ -154,6 +173,10 @@ function P.init()
 	end
 end
 
+--- @summary Process all client-side tick logic including controllers, HUD, and VFX cleanup.
+--- @param dt number Delta time since last tick
+--- @param ctx table The tick context
+--- @return nil
 function P.tick(dt, ctx)
 	local sh = HS.select and HS.select.shared and HS.select.shared() or nil
 	local vm = sh and HS.select and HS.select.matchVm and HS.select.matchVm(ctx, sh) or nil
@@ -200,6 +223,9 @@ function P.tick(dt, ctx)
 	end
 end
 
+--- @summary Draw all client-side UI including HUD, admin menu, feed, toast, and VFX particles.
+--- @param ctx table The draw context
+--- @return nil
 function P.draw(ctx)
 	local sh = HS.select and HS.select.shared and HS.select.shared() or nil
 	local vm = sh and HS.select and HS.select.matchVm and HS.select.matchVm(ctx, sh) or nil
@@ -248,12 +274,20 @@ function P.draw(ctx)
 	end
 end
 
+--- @summary Handle a toast notification event from the server.
+--- @param message string|table The toast message or localization key
+--- @param seconds number|nil The display duration in seconds
+--- @param params table|nil Optional localization parameters
+--- @return nil
 function client.hs_toast(message, seconds, params)
 	if HS.cli and HS.cli.toast and HS.cli.toast.show then
 		HS.cli.toast.show(message, seconds, params)
 	end
 end
 
+--- @summary Handle a victory event and display the winner banner.
+--- @param winner string The winner identifier (seekers, hiders, or other)
+--- @return nil
 function client.hs_victory(winner)
 	local text
 	winner = tostring(winner or "")
@@ -278,12 +312,33 @@ function client.hs_victory(winner)
 	end
 end
 
+--- @summary Handle a feed event for a player elimination.
+--- @param attackerId number The attacker player ID
+--- @param victimId number The victim player ID
+--- @param method string The elimination method
+--- @param attackerName string The attacker display name
+--- @param victimName string The victim display name
+--- @param _cause string|nil The elimination cause (unused)
+--- @return nil
 function client.hs_feedCaught(attackerId, victimId, method, attackerName, victimName, _cause)
 	if HS.cli and HS.cli.feed and HS.cli.feed.push then
 		HS.cli.feed.push(attackerId, victimId, method, attackerName, victimName)
 	end
 end
 
+--- @summary Handle an ability VFX event and enqueue visual effects.
+--- @param abilityId string The ability identifier
+--- @param x number The X world coordinate
+--- @param y number The Y world coordinate
+--- @param z number The Z world coordinate
+--- @param _dx number The X direction component
+--- @param _dy number The Y direction component
+--- @param _dz number The Z direction component
+--- @param _x2 number The secondary X coordinate
+--- @param _y2 number The secondary Y coordinate
+--- @param _z2 number The secondary Z coordinate
+--- @param _sourcePlayerId number The player who triggered the ability
+--- @return nil
 function client.hs_abilityVfx(abilityId, x, y, z, _dx, _dy, _dz, _x2, _y2, _z2, _sourcePlayerId)
 	if HS.cli and HS.cli.abilities and HS.cli.abilities.enqueueVfx then
 		HS.cli.abilities.enqueueVfx(

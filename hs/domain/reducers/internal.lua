@@ -7,6 +7,10 @@ local I = HS.domain.reducers.internal
 local M = HS.domain.model
 local E = HS.domain.events
 
+--- @param v any The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped numeric value
 local function clamp(v, a, b)
 	if HS.util and HS.util.math and HS.util.math.clamp then
 		return HS.util.math.clamp(v, a, b)
@@ -17,6 +21,10 @@ local function clamp(v, a, b)
 	return n
 end
 
+--- @summary Get the clamped duration in seconds for a given game phase.
+--- @param settings table|nil The match settings table
+--- @param phase string The phase identifier constant
+--- @return number The phase duration in seconds, or 0 for unknown phases
 function I.phaseDuration(settings, phase)
 	settings = type(settings) == "table" and settings or {}
 	if phase == HS.const.PHASE_HIDING then
@@ -29,6 +37,11 @@ function I.phaseDuration(settings, phase)
 	return 0
 end
 
+--- @summary Transition the game state to a new phase and compute its end time.
+--- @param st table The game state to modify in place
+--- @param phase string The new phase identifier
+--- @param now number The current server timestamp
+--- @return table A phase-changed server event
 function I.setPhase(st, phase, now)
 	st.phase = tostring(phase or HS.const.PHASE_SETUP)
 	local d = I.phaseDuration(st.settings, st.phase)
@@ -42,6 +55,9 @@ function I.setPhase(st, phase, now)
 	}
 end
 
+--- @param st table The game state
+--- @return integer The number of players assigned to seekers
+--- @return integer The number of players assigned to hiders
 local function assignedTeamCounts(st)
 	local seekers = 0
 	local hiders = 0
@@ -57,6 +73,9 @@ local function assignedTeamCounts(st)
 	return seekers, hiders
 end
 
+--- @summary Check whether a round can start based on player counts and team assignments.
+--- @param st table The game state
+--- @return boolean True if at least 2 players exist with both teams having members
 function I.canStartRound(st)
 	if type(st) ~= "table" then
 		return false
@@ -68,6 +87,9 @@ function I.canStartRound(st)
 	return seekers > 0 and hiders > 0
 end
 
+--- @summary Compute detailed team composition and readiness statistics for the current state.
+--- @param st table|nil The game state
+--- @return table A stats table with player counts, team assignments, alive/out counts, and settings
 function I.roundFormationStats(st)
 	st = type(st) == "table" and st or {}
 	local stats = {
@@ -129,6 +151,13 @@ function I.roundFormationStats(st)
 	return stats
 end
 
+--- @param st table The game state
+--- @param playerId number The player whose team assignment is being projected
+--- @param nextTeam number The hypothetical team ID for the player
+--- @return integer Projected seeker count
+--- @return integer Projected hider count
+--- @return integer Projected total assigned count
+--- @return integer Total player count
 local function projectedCounts(st, playerId, nextTeam)
 	local seekers = 0
 	local hiders = 0
@@ -153,6 +182,11 @@ local function projectedCounts(st, playerId, nextTeam)
 	return seekers, hiders, assigned, #ids
 end
 
+--- @summary Check whether a player is allowed to join a specific team given balance constraints.
+--- @param st table The game state
+--- @param playerId number The player requesting to join
+--- @param teamId number The team ID the player wants to join
+--- @return boolean True if the join is permitted under maxTeamDiff rules
 function I.teamJoinAllowed(st, playerId, teamId)
 	if teamId ~= HS.const.TEAM_SEEKERS and teamId ~= HS.const.TEAM_HIDERS and teamId ~= 0 then
 		return false
@@ -177,6 +211,9 @@ function I.teamJoinAllowed(st, playerId, teamId)
 	return required <= unassigned
 end
 
+--- @param st table The game state (mutated in place)
+--- @param playerId number The player ID to assign to the smaller team
+--- @return nil
 local function assignToSmallerTeam(st, playerId)
 	local p = M.ensurePlayer(st, playerId)
 	if not p then return end
@@ -194,6 +231,9 @@ local function assignToSmallerTeam(st, playerId)
 	end
 end
 
+--- @summary Assign all players to valid teams for the upcoming round, balancing as needed.
+--- @param st table The game state (mutated in place)
+--- @return nil
 function I.ensureRoundTeams(st)
 	for _, pid in ipairs(M.sortedPlayerIds(st)) do
 		local p = M.ensurePlayer(st, pid)
@@ -269,6 +309,10 @@ function I.ensureRoundTeams(st)
 	end
 end
 
+--- @summary Start a new round: increment round counter, assign teams, reset players, and enter hiding phase.
+--- @param st table The game state (mutated in place)
+--- @param now number The current server timestamp
+--- @return table An array of events produced by the round start
 function I.beginRound(st, now)
 	local events = {}
 	st.round = (tonumber(st.round) or 0) + 1
@@ -298,6 +342,11 @@ function I.beginRound(st, now)
 	return events
 end
 
+--- @summary End the current round, record the winner, update scores, and enter intermission.
+--- @param st table The game state (mutated in place)
+--- @param winner string The winning side identifier
+--- @param now number The current server timestamp
+--- @return table An array of events produced by the round end
 function I.endRound(st, winner, now)
 	local events = {}
 	st.lastWinner = tostring(winner or "")
@@ -315,6 +364,9 @@ function I.endRound(st, winner, now)
 	return events
 end
 
+--- @summary Reset the entire match state back to the setup phase, clearing scores and player assignments.
+--- @param st table The game state (mutated in place)
+--- @return nil
 function I.resetToSetup(st)
 	st.matchActive = false
 	st.round = 0
@@ -340,6 +392,9 @@ function I.resetToSetup(st)
 	end
 end
 
+--- @summary Swap all players' base teams between seekers and hiders.
+--- @param st table The game state (mutated in place)
+--- @return nil
 function I.swapTeams(st)
 	for _, pid in ipairs(M.sortedPlayerIds(st)) do
 		local p = st.players[pid]
@@ -351,6 +406,9 @@ function I.swapTeams(st)
 	end
 end
 
+--- @summary Randomly redistribute players across teams while preserving the seeker/hider ratio.
+--- @param st table The game state (mutated in place)
+--- @return nil
 function I.shuffleTeams(st)
 	local ids = {}
 	local seekerCount = 0

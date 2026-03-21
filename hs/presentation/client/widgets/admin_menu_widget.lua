@@ -16,17 +16,30 @@ A._state = A._state or {
 	pushDelay = 0.25,
 }
 
+--- @param f any The value to check
+--- @return boolean True if f is a function
 local function isFn(f) return type(f) == "function" end
 
+--- @param x number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(x, a, b)
+	local n = tonumber(x) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(x, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	if x < a then return a end
-	if x > b then return b end
-	return x
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @param key string The localization key
+--- @param params table|nil Optional substitution parameters
+--- @return string The localized string
 local function hsT(key, params)
 	if HS and HS.t then
 		return HS.t(key, params)
@@ -34,12 +47,17 @@ local function hsT(key, params)
 	return tostring(key)
 end
 
+--- @param key string The registry key to check
+--- @return boolean True if the key exists
 local function safeHasKey(key)
 	if not isFn(HasKey) then return false end
 	local ok, v = pcall(HasKey, key)
 	return ok and v == true
 end
 
+--- @param key string The registry key to read
+--- @param default string The fallback value
+--- @return string The registry value or the default
 local function safeGetString(key, default)
 	if not isFn(GetString) then return default end
 	local ok, v = pcall(GetString, key)
@@ -50,6 +68,8 @@ local function safeGetString(key, default)
 	return default
 end
 
+--- @param toolId string The tool identifier
+--- @return string The human-readable tool display name
 local function toolDisplayName(toolId)
 	toolId = tostring(toolId or "")
 	if toolId == "" then return "?" end
@@ -70,6 +90,8 @@ local function toolDisplayName(toolId)
 	return toolId
 end
 
+--- @param vm table|nil The match view model with settings
+--- @return nil
 local function ensureEditState(vm)
 	local base = (vm and vm.settings and vm.settings.loadout) or nil
 	local lo = (HS.loadout and HS.loadout.normalize and HS.loadout.normalize(base or {})) or { enabled = false, tools = {}, assign = {} }
@@ -104,11 +126,14 @@ local function ensureEditState(vm)
 	A._state.lastChangeAt = 0
 end
 
+--- @return nil
 local function markDirty()
 	A._state.dirty = true
 	A._state.lastChangeAt = (HS.util and HS.util.now and HS.util.now()) or 0
 end
 
+--- @param vm table The match view model
+--- @return nil
 local function pushToServer(vm)
 	if not vm or not vm.me or vm.me.isHost ~= true then return end
 	if not (HS.loadout and HS.loadout.normalize) then return end
@@ -138,6 +163,7 @@ local function pushToServer(vm)
 	A._state.lastPushAt = (HS.util and HS.util.now and HS.util.now()) or 0
 end
 
+--- @return table Array of assignment option entries with label and value
 local function assignmentOptions()
 	return {
 		{ label = hsT("hs.common.off"), value = HS.loadout and HS.loadout.ASSIGN_OFF or 0 },
@@ -147,6 +173,9 @@ local function assignmentOptions()
 	}
 end
 
+--- @param options table Array of option entries with value fields
+--- @param value number The value to search for
+--- @return number The 1-based index of the matching option
 local function findOptionIndex(options, value)
 	value = tonumber(value) or 0
 	for i = 1, #options do
@@ -157,6 +186,12 @@ local function findOptionIndex(options, value)
 	return 1
 end
 
+--- @param id string The stepper identifier
+--- @param options table Array of option entries with label and value
+--- @param width number The stepper width in pixels
+--- @param currentValue number The currently selected value
+--- @param focused boolean|nil Whether the stepper row is focused
+--- @return number The selected value after user interaction
 local function drawInlineStepper(id, options, width, currentValue, focused)
 	options = options or {}
 	if #options == 0 then return currentValue end
@@ -247,6 +282,8 @@ local function drawInlineStepper(id, options, width, currentValue, focused)
 	return options[idx].value
 end
 
+--- @param value number The assignment value to apply to all tools
+--- @return nil
 local function bulkSetAll(value)
 	if not A._state.edit or type(A._state.edit.tools) ~= "table" then return end
 	local v = tonumber(value) or 0
@@ -259,6 +296,7 @@ local function bulkSetAll(value)
 	markDirty()
 end
 
+--- @return nil
 local function refreshTools()
 	if not (HS.loadout and HS.loadout.discoverTools) then return end
 	if not A._state.edit then return end
@@ -268,6 +306,9 @@ local function refreshTools()
 	markDirty()
 end
 
+--- @param w number The available width in pixels
+--- @param gap number The gap between buttons in pixels
+--- @return number The total height consumed by the button block
 local function drawActionButtons(w, gap)
 	local btns = {
 		{
@@ -325,10 +366,15 @@ local function drawActionButtons(w, gap)
 	return y + 40
 end
 
+--- @summary Initialize the admin menu controller (no-op).
+--- @return nil
 function A.init()
 	-- no-op; state is lazy-initialized on first open
 end
 
+--- @summary Toggle the admin menu open/closed.
+--- @param vm table The match view model
+--- @return nil
 function A.toggle(vm)
 	if not vm or not vm.me or vm.me.isHost ~= true then return end
 	A._state.open = not A._state.open
@@ -341,6 +387,11 @@ function A.toggle(vm)
 	end
 end
 
+--- @summary Process admin menu input and debounced server sync each frame.
+--- @param _dt number Delta time since last tick
+--- @param _ctx table The tick context
+--- @param vm table|nil The match view model
+--- @return nil
 function A.tick(_dt, _ctx, vm)
 	-- Host-only.
 	if not vm or not vm.me or vm.me.isHost ~= true then
@@ -373,6 +424,11 @@ function A.tick(_dt, _ctx, vm)
 	end
 end
 
+--- @summary Draw the admin menu panel with loadout configuration UI.
+--- @param _dt number Delta time since last frame
+--- @param _ctx table The draw context
+--- @param vm table|nil The match view model
+--- @return nil
 function A.draw(_dt, _ctx, vm)
 	if not A._state.open then return end
 	if not vm or not vm.me or vm.me.isHost ~= true then return end

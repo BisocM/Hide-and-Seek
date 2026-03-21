@@ -2,6 +2,11 @@ HS = HS or {}
 HS.cli = HS.cli or {}
 HS.cli.pregame = HS.cli.pregame or {}
 
+--- @summary Draw the pregame UI including team selection and host setup controls.
+--- @param dt number Delta time since last frame
+--- @param _ctx table The draw context (unused)
+--- @param _vm table The match view model (unused)
+--- @return nil
 function HS.cli.pregame.draw(dt, _ctx, _vm)
 	local teamState = (shared and shared._teamState and shared._teamState.state) or _WAITING
 	local showTeamSelect = teamState ~= _DONE

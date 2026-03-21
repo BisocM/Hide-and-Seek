@@ -11,6 +11,12 @@ E.SRV_RESTORE_HEALTH = "srv.restore_health"
 E.SRV_ABILITY_EXECUTE = "srv.ability_execute"
 E.SRV_PHASE_CHANGED = "srv.phase_changed"
 
+--- @summary Create a UI toast event envelope for one or all clients.
+--- @param message string|table The toast message or localization key table
+--- @param seconds number|nil Display duration in seconds, defaults to 1.2
+--- @param params table|nil Optional parameters for message interpolation
+--- @param target number|nil Target player ID, 0 for broadcast
+--- @return table The toast event envelope
 function E.clientToast(message, seconds, params, target)
 	local types = HS.contracts and HS.contracts.eventTypes
 	return {
@@ -24,6 +30,10 @@ function E.clientToast(message, seconds, params, target)
 	}
 end
 
+--- @summary Create a UI victory event envelope announcing the round winner.
+--- @param winner string The winning side identifier
+--- @param target number|nil Target player ID, 0 for broadcast
+--- @return table The victory event envelope
 function E.clientVictory(winner, target)
 	local types = HS.contracts and HS.contracts.eventTypes
 	return {
@@ -33,6 +43,15 @@ function E.clientVictory(winner, target)
 	}
 end
 
+--- @summary Create a kill/catch feed event envelope for the UI.
+--- @param attackerId number The attacker player ID
+--- @param victimId number The victim player ID
+--- @param method string The elimination method ("tag", "kill", or "self")
+--- @param cause string The cause of death description
+--- @param attackerName string The display name of the attacker
+--- @param victimName string The display name of the victim
+--- @param target number|nil Target player ID, 0 for broadcast
+--- @return table The feed caught event envelope
 function E.clientFeed(attackerId, victimId, method, cause, attackerName, victimName, target)
 	local types = HS.contracts and HS.contracts.eventTypes
 	method = tostring(method or "kill")
@@ -55,6 +74,12 @@ function E.clientFeed(attackerId, victimId, method, cause, attackerName, victimN
 	}
 end
 
+--- @summary Create a time synchronization event envelope for a specific client.
+--- @param playerId number The target player ID to sync
+--- @param seq number The sync sequence number
+--- @param serverNow number The current server timestamp
+--- @param clientSentAt number The client-side timestamp when the sync was requested
+--- @return table The time sync event envelope
 function E.clientTimeSync(playerId, seq, serverNow, clientSentAt)
 	local types = HS.contracts and HS.contracts.eventTypes
 	return {
@@ -68,6 +93,14 @@ function E.clientTimeSync(playerId, seq, serverNow, clientSentAt)
 	}
 end
 
+--- @summary Create an ability VFX event envelope for visual effect playback on clients.
+--- @param abilityId string The ability identifier
+--- @param sourcePlayerId number The player who used the ability
+--- @param pos table|nil The origin position vector {x, y, z}
+--- @param dir table|nil The direction vector {x, y, z}
+--- @param pos2 table|nil An optional secondary position vector, defaults to pos
+--- @param target number|nil Target player ID, 0 for broadcast
+--- @return table The ability VFX event envelope
 function E.clientAbilityVfx(abilityId, sourcePlayerId, pos, dir, pos2, target)
 	local types = HS.contracts and HS.contracts.eventTypes
 	pos = type(pos) == "table" and pos or Vec(0, 0, 0)

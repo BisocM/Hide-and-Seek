@@ -8,12 +8,17 @@ W._revision = W._revision or 0
 W.VERSION = W.VERSION or 1
 W.SCHEMA = W.SCHEMA or ((HS.contracts and HS.contracts.schemas and HS.contracts.schemas.SNAPSHOT_SCHEMA) or "hs.snapshot.v1")
 
+--- @param msg string The error message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logError(msg, data)
 	if HS.log and HS.log.error then
 		HS.log.error(msg, data)
 	end
 end
 
+--- @param settings table|nil The settings table to copy
+--- @return table A deep copy of the settings or empty table
 local function copySettings(settings)
 	if HS.util and HS.util.deepcopy then
 		return HS.util.deepcopy(settings or {})
@@ -21,6 +26,8 @@ local function copySettings(settings)
 	return settings or {}
 end
 
+--- @param state table The current game state
+--- @return table, table Maps of readyAt and armedUntil keyed by abilityId then playerId
 local function collectAbilityMaps(state)
 	local readyAt = {}
 	local armedUntil = {}
@@ -43,6 +50,9 @@ local function collectAbilityMaps(state)
 	return readyAt, armedUntil
 end
 
+--- @param state table The current game state
+--- @param serverNow number The current server time
+--- @return table The snapshot table for shared state
 local function buildSnapshot(state, serverNow)
 	local players = {
 		teamOf = {},
@@ -89,20 +99,26 @@ local function buildSnapshot(state, serverNow)
 			armedUntil = armedUntil,
 		},
 		settings = copySettings(state.settings),
-			uiHints = {
-				gameIsSetup = tostring(state.phase or "") ~= HS.const.PHASE_SETUP,
-				taggingEnabled = state.settings and state.settings.taggingEnabled == true,
-				tagOnlyMode = state.settings and state.settings.tagOnlyMode == true,
-				setupState = tostring(state.setupState or "waiting"),
-				setupEndsAt = tonumber(state.setupEndsAt) or 0,
-			},
-		}
+		uiHints = {
+			gameIsSetup = tostring(state.phase or "") ~= HS.const.PHASE_SETUP,
+			taggingEnabled = state.settings and state.settings.taggingEnabled == true,
+			tagOnlyMode = state.settings and state.settings.tagOnlyMode == true,
+			setupState = tostring(state.setupState or "waiting"),
+			setupEndsAt = tonumber(state.setupEndsAt) or 0,
+		},
+	}
 	end
 
+--- @summary Reset the snapshot revision counter.
+--- @return nil
 function W.reset()
 	W._revision = 0
 end
 
+--- @summary Build, validate, and write a snapshot to shared state.
+--- @param state table The current game state
+--- @param serverNow number The current server time
+--- @return boolean True if the snapshot was written successfully
 function W.write(state, serverNow)
 	if type(state) ~= "table" then return false end
 	local sh = buildSnapshot(state, serverNow)

@@ -4,6 +4,9 @@ HS.app = HS.app or {}
 HS.app.server = HS.app.server or {}
 HS.app.client = HS.app.client or {}
 
+--- @param side string Either "server" or "client"
+--- @param dt number The delta time for this frame
+--- @return table|nil ctx The initialized frame context or nil
 local function beginFrame(side, dt)
 	local ctx = HS.ctx and HS.ctx.init and HS.ctx.init(side) or nil
 	if ctx then
@@ -20,6 +23,8 @@ local function beginFrame(side, dt)
 	return ctx
 end
 
+--- @summary Initialize the server-side application layer.
+--- @return nil
 function HS.app.server.init()
 	beginFrame("server", 0)
 	if HS.app.serverRuntime and HS.app.serverRuntime.init then
@@ -27,6 +32,9 @@ function HS.app.server.init()
 	end
 end
 
+--- @summary Run one server-side tick.
+--- @param dt number The delta time since the last tick
+--- @return nil
 function HS.app.server.tick(dt)
 	beginFrame("server", dt)
 	if HS.app.serverRuntime and HS.app.serverRuntime.tick then
@@ -34,6 +42,8 @@ function HS.app.server.tick(dt)
 	end
 end
 
+--- @summary Initialize the client-side application and presentation layers.
+--- @return nil
 function HS.app.client.init()
 	beginFrame("client", 0)
 	if HS.app.clientRuntime and HS.app.clientRuntime.init then
@@ -44,6 +54,9 @@ function HS.app.client.init()
 	end
 end
 
+--- @summary Run one client-side tick for application and presentation layers.
+--- @param dt number The delta time since the last tick
+--- @return nil
 function HS.app.client.tick(dt)
 	local ctx = beginFrame("client", dt)
 	if HS.app.clientRuntime and HS.app.clientRuntime.tick then
@@ -54,9 +67,10 @@ function HS.app.client.tick(dt)
 	end
 end
 
+--- @summary Run the client-side draw pass for the presentation layer.
+--- @return nil
 function HS.app.client.draw()
-	local dt = HS.engine and HS.engine.timeStep and HS.engine.timeStep() or 0
-	local ctx = beginFrame("client", dt)
+	local ctx = HS.ctx and HS.ctx.get and HS.ctx.get() or nil
 	if HS.presentation and HS.presentation.client and HS.presentation.client.runtime and HS.presentation.client.runtime.draw then
 		HS.presentation.client.runtime.draw(ctx)
 	end

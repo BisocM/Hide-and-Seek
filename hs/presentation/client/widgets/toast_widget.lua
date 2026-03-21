@@ -6,13 +6,26 @@ local DEFAULT_DURATION = 0.8
 local MAX_QUEUE = 6
 local DUPLICATE_COOLDOWN = 0.55
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @param message string|table The raw message, localization key, or message table
+--- @param params table|nil Optional localization parameters
+--- @return string The resolved display text
 local function resolveMessage(message, params)
 	if type(message) == "table" then
 		if message.key ~= nil then
@@ -29,12 +42,19 @@ local function resolveMessage(message, params)
 	return tostring(message)
 end
 
+--- @summary Initialize the toast notification system.
+--- @return nil
 function HS.cli.toast.init()
 	HS.cli.toast._queue = HS.cli.toast._queue or {}
 	HS.cli.toast._current = HS.cli.toast._current or nil
 	HS.cli.toast._lastTextAt = HS.cli.toast._lastTextAt or {}
 end
 
+--- @summary Show a toast notification with duplicate suppression.
+--- @param message string|table The message, localization key, or message table
+--- @param seconds number|nil The display duration in seconds
+--- @param params table|nil Optional localization parameters
+--- @return nil
 function HS.cli.toast.show(message, seconds, params)
 	if message == nil then return end
 	local text = resolveMessage(message, params)
@@ -54,6 +74,9 @@ function HS.cli.toast.show(message, seconds, params)
 	end
 end
 
+--- @summary Advance the current toast timer and dequeue the next one.
+--- @param dt number Delta time since last tick
+--- @return nil
 function HS.cli.toast.tick(dt)
 	if not HS.cli.toast._current then
 		if HS.cli.toast._queue and #HS.cli.toast._queue > 0 then
@@ -70,6 +93,8 @@ function HS.cli.toast.tick(dt)
 	end
 end
 
+--- @summary Draw the current toast notification on screen.
+--- @return nil
 function HS.cli.toast.draw()
 	local cur = HS.cli.toast._current
 	if not cur then return end

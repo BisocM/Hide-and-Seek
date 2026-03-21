@@ -10,16 +10,25 @@ F._cache = F._cache or {
 	superjump = {},
 }
 
+--- @param msg string The warning message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logWarn(msg, data)
 	if HS.log and HS.log.warn then
 		HS.log.warn(msg, data)
 	end
 end
 
+--- @param pid number The player ID to check
+--- @return boolean True if the player is valid
 local function isValid(pid)
 	return HS.infra and HS.infra.players and HS.infra.players.isValid and HS.infra.players.isValid(pid)
 end
 
+--- @param list table|nil Array of spawn transforms
+--- @param playerId number The player ID used for deterministic selection
+--- @param round number The round number used for deterministic selection
+--- @return table|nil The selected spawn transform or nil
 local function pickDeterministicSpawn(list, playerId, round)
 	if type(list) ~= "table" or #list == 0 then return nil end
 	local pid = math.abs(math.floor(tonumber(playerId) or 0))
@@ -28,6 +37,10 @@ local function pickDeterministicSpawn(list, playerId, round)
 	return list[idx]
 end
 
+--- @param tr table The transform to respawn at
+--- @param playerId number The player to respawn
+--- @param hp number The health value to set after respawn
+--- @return nil
 local function respawnAt(tr, playerId, hp)
 	if not isValid(playerId) then return end
 	if type(tr) == "table" and type(RespawnPlayerAtTransform) == "function" then
@@ -41,6 +54,9 @@ local function respawnAt(tr, playerId, hp)
 	end
 end
 
+--- @param state table The current game state
+--- @param playerId number The player to move to spectator
+--- @return nil
 local function moveToSpectator(state, playerId)
 	if not isValid(playerId) then return end
 	if HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
@@ -60,6 +76,8 @@ local function moveToSpectator(state, playerId)
 	end
 end
 
+--- @param playerId number The spectator player to lock in place
+--- @return nil
 local function lockSpectator(playerId)
 	if not isValid(playerId) then return end
 	DisablePlayerInput(playerId)
@@ -72,6 +90,10 @@ local function lockSpectator(playerId)
 	end
 end
 
+--- @param state table The current game state
+--- @param playerId number The player to spawn
+--- @param teamId number The team ID determining spawn location
+--- @return nil
 local function spawnByTeam(state, playerId, teamId)
 	if not isValid(playerId) then return end
 	if teamId ~= HS.const.TEAM_HIDERS and HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
@@ -88,6 +110,9 @@ local function spawnByTeam(state, playerId, teamId)
 	respawnAt(tr, playerId, 1.0)
 end
 
+--- @param teamId number The team ID to get color for
+--- @param playerId number The player to apply color to
+--- @return nil
 local function applyTeamColor(teamId, playerId)
 	if teamId == 0 then
 		SetPlayerColor(0.55, 0.55, 0.55, playerId)
@@ -108,6 +133,10 @@ local function applyTeamColor(teamId, playerId)
 	end
 end
 
+--- @param playerId number The player to configure movement for
+--- @param phase string The current game phase
+--- @param teamId number The player's team ID
+--- @return nil
 local function setActiveMovement(playerId, phase, teamId)
 	if phase == HS.const.PHASE_INTERMISSION then
 		DisablePlayerInput(playerId)
@@ -127,9 +156,7 @@ local function setActiveMovement(playerId, phase, teamId)
 		return
 	end
 
-	if type(EnablePlayerInput) == "function" then
-		EnablePlayerInput(playerId)
-	end
+	-- Input re-enables automatically when DisablePlayerInput is not called this frame.
 	if type(SetPlayerParam) == "function" then
 		SetPlayerParam("disableinteract", false, playerId)
 	end
@@ -137,6 +164,9 @@ local function setActiveMovement(playerId, phase, teamId)
 	SetPlayerCrouchSpeedScale(1.0, playerId)
 end
 
+--- @param state table The current game state
+--- @param playerId number The player performing the dash
+--- @return nil
 local function runDash(state, playerId)
 	if not isValid(playerId) then return end
 	local def = HS.abilities and HS.abilities.def and HS.abilities.def((HS.abilities.ids and HS.abilities.ids.dash) or "dash") or nil
@@ -170,6 +200,9 @@ local function runDash(state, playerId)
 	end
 end
 
+--- @param state table The current game state
+--- @param playerId number The player performing the superjump
+--- @return nil
 local function runSuperjump(state, playerId)
 	if not isValid(playerId) then return end
 	local def = HS.abilities and HS.abilities.def and HS.abilities.def((HS.abilities.ids and HS.abilities.ids.superjump) or "superjump") or nil
@@ -198,6 +231,10 @@ local function runSuperjump(state, playerId)
 	end
 end
 
+--- @param state table The current game state
+--- @param playerId number The player activating mimic
+--- @param payload table The ability payload with mimicBodyId
+--- @return nil
 local function runMimic(state, playerId, payload)
 	if not (HS.infra and HS.infra.mimic and HS.infra.mimic.start) then
 		return
@@ -225,6 +262,8 @@ local function runMimic(state, playerId, payload)
 	})
 end
 
+--- @summary Reset effects cache and mimic state.
+--- @return nil
 function F.reset()
 	F._cache = {
 		spectator = {},
@@ -236,6 +275,12 @@ function F.reset()
 	end
 end
 
+--- @summary Apply side effects for a server-emitted domain event.
+--- @param state table The current game state
+--- @param _prevState table The previous game state (unused)
+--- @param event table The domain event with type and payload
+--- @param _frameNow number|nil The current frame time (unused)
+--- @return nil
 function F.handleServerEvent(state, _prevState, event, _frameNow)
 	if type(event) ~= "table" then return end
 	local t = tostring(event.type or "")
@@ -258,7 +303,8 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 		local pid = tonumber(p.playerId) or 0
 		if pid > 0 and isValid(pid) then
 			local hp = tonumber(p.health) or 1.0
-			if (tonumber(GetPlayerHealth(pid)) or 0) <= 0 then
+			local health = (tonumber(GetPlayerHealth(pid)) or 0)
+			if health <= 0 then
 				respawnAt(GetPlayerTransform(pid), pid, hp)
 			else
 				SetPlayerHealth(hp, pid)
@@ -293,6 +339,11 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 	end
 end
 
+--- @summary Synchronize engine-side player state with the domain state each frame.
+--- @param state table The current game state
+--- @param prevState table|nil The previous game state
+--- @param _frameNow number|nil The current frame time
+--- @return nil
 function F.syncState(state, prevState, _frameNow)
 	if type(state) ~= "table" then return end
 	local phase = tostring(state.phase or "")
@@ -326,7 +377,7 @@ function F.syncState(state, prevState, _frameNow)
 						if type(DisablePlayerDamage) == "function" then
 							DisablePlayerDamage(pid)
 						end
-						if (tonumber(GetPlayerHealth(pid)) or 0) < 1.0 and type(SetPlayerHealth) == "function" then
+						if ((tonumber(GetPlayerHealth(pid)) or 0) < 1.0) and type(SetPlayerHealth) == "function" then
 							SetPlayerHealth(1.0, pid)
 						end
 					end

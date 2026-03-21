@@ -4,13 +4,24 @@ HS.cli.abilities = HS.cli.abilities or {}
 
 local C = HS.cli.abilities
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @return number The current timestamp
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -18,6 +29,8 @@ local function now()
 	return (HS.engine and HS.engine.now and HS.engine.now()) or 0
 end
 
+--- @param fx table The VFX helper table with lightenColor method
+--- @return nil
 local function configurePulseParticles(fx)
 	local tc = teamsGetColor(HS.const.TEAM_HIDERS)
 	local r, g, b = fx.lightenColor(tc)
@@ -34,6 +47,9 @@ local function configurePulseParticles(fx)
 	ParticleCollide(0)
 end
 
+--- @param pos table The world position to emit particles from
+--- @param intensity number|nil The particle intensity multiplier
+--- @return nil
 local function spawnPulse(pos, intensity)
 	intensity = clamp(intensity or 1.0, 0.2, 2.0)
 	local center = VecAdd(pos, Vec(0, 1.0, 0))
@@ -53,12 +69,21 @@ end
 
 local Mimic = {}
 
+--- @summary Spawn one-shot mimic-prop VFX pulse particles.
+--- @param ev table|nil The VFX event containing pos field
+--- @param fx table The VFX helper table
+--- @return nil
 function Mimic.vfx(ev, fx)
 	if not ev or type(ev.pos) ~= "table" then return end
 	configurePulseParticles(fx)
 	spawnPulse(ev.pos, 1.2)
 end
 
+--- @summary Initialize a continuous mimic-prop particle emitter.
+--- @param ev table|nil The VFX event with pid field
+--- @param _fx table The VFX helper table (unused)
+--- @param allocEmitter function|nil Allocator returning a fresh emitter table
+--- @return table|nil The initialized emitter, or nil if invalid
 function Mimic.startFx(ev, _fx, allocEmitter)
 	if not ev then return nil end
 	local pid = tonumber(ev.pid) or 0
@@ -75,6 +100,13 @@ function Mimic.startFx(ev, _fx, allocEmitter)
 	return em
 end
 
+--- @summary Tick an active mimic-prop particle emitter each frame.
+--- @param em table The active emitter state
+--- @param _dt number Delta time since last tick
+--- @param nowT number The current timestamp
+--- @param fx table The VFX helper table
+--- @param ctx table|nil The tick context with frame counter
+--- @return nil
 function Mimic.tickFx(em, _dt, nowT, fx, ctx)
 	local pid = tonumber(em and em.pid) or 0
 	if pid <= 0 or not IsPlayerValid(pid) then
@@ -117,6 +149,9 @@ function Mimic.tickFx(em, _dt, nowT, fx, ctx)
 	em.nextAt = nextAt
 end
 
+--- @param id string The ability identifier
+--- @param impl table The ability implementation table
+--- @return boolean True if registration succeeded
 local function register(id, impl)
 	if type(C.register) == "function" then
 		return C.register(id, impl)

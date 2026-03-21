@@ -1,10 +1,14 @@
 HS = HS or {}
 HS.cli = HS.cli or {}
 
+--- @param teamId number The team identifier
+--- @return table RGBA color table for the team
 local function teamColor(teamId)
 	return HS.engine.teamColor(teamId)
 end
 
+--- @param teamId number The team identifier
+--- @return string The localized role label
 local function roleLabel(teamId)
 	if HS.select and HS.select.roleKey then
 		return HS.t(HS.select.roleKey(teamId))
@@ -16,6 +20,8 @@ end
 
 local _topHud = { endSoundStarted = false }
 
+--- @param sec number Time in seconds
+--- @return string Formatted MM:SS time string
 local function formatClock(sec)
 	local t = math.max(0, math.ceil(tonumber(sec) or 0))
 	local m = math.floor(t / 60)
@@ -23,6 +29,8 @@ local function formatClock(sec)
 	return string.format("%02d:%02d", m, s)
 end
 
+--- @param time number Time remaining in seconds
+--- @return nil
 local function updateTimerSound(time)
 	if time > 10 then
 		_topHud.endSoundStarted = false
@@ -32,6 +40,8 @@ local function updateTimerSound(time)
 	end
 end
 
+--- @param vm table The match view model
+--- @return nil
 local function drawTopMatchPanel(vm)
 	if not vm or not vm.ready then return end
 	local tleft = tonumber(vm.timeLeft) or 0
@@ -74,6 +84,13 @@ local function drawTopMatchPanel(vm)
 	local row2H = math.max(44, innerH - row2Y)
 	local colW = innerW / 3
 
+	--- @param cellIndex number The 1-based column index
+	--- @param label string The header label text
+	--- @param value string The value text to display
+	--- @param labelColor table|nil The RGBA color for the label
+	--- @param valueColor table|nil The RGBA color for the value
+	--- @param valueFontSize number The font size for the value text
+	--- @return nil
 	local function drawTopCell(cellIndex, label, value, labelColor, valueColor, valueFontSize)
 		UiPush()
 		UiAlign("center top")
@@ -162,6 +179,8 @@ local _markerPosOffset = Vec(0, 1.0, 0)
 local _markerLabelOffset = Vec(0, 1.2, 0)
 local _tagAimOffset = Vec(0, 1.2, 0)
 
+--- @param playerId number The local player ID for the pick query
+--- @return number The player ID under the crosshair, or 0 if none
 local function pickPlayerUnderCrosshair(playerId)
 	local pid = tonumber(playerId) or 0
 
@@ -191,11 +210,17 @@ local function pickPlayerUnderCrosshair(playerId)
 	return 0
 end
 
+--- @param playerId number The player ID
+--- @return table The aim target position above the player
 local function aimPos(playerId)
 	local tr = GetPlayerTransform(playerId)
 	return VecAdd(tr.pos, _tagAimOffset)
 end
 
+--- @param vm table The match view model
+--- @param localId number The local player ID to exclude
+--- @param playerId number The player ID to check
+--- @return boolean True if the player is a valid living hider
 local function isEligibleHider(vm, localId, playerId)
 	if playerId == 0 or playerId == localId then return false end
 	if not IsPlayerValid(playerId) then return false end
@@ -203,6 +228,10 @@ local function isEligibleHider(vm, localId, playerId)
 	return (vm.teamOf[playerId] or 0) == HS.const.TEAM_HIDERS
 end
 
+--- @param camPos table The camera world position
+--- @param targetId number The target player ID
+--- @param targetPos table|nil Override target position, defaults to aimPos
+--- @return boolean True if there is line of sight to the player
 local function hasLineOfSightToPlayer(camPos, targetId, targetPos)
 	targetPos = targetPos or aimPos(targetId)
 	local to = VecSub(targetPos, camPos)
@@ -228,6 +257,9 @@ local function hasLineOfSightToPlayer(camPos, targetId, targetPos)
 	return (tonumber(hitDist) or 0) >= dist - 0.35
 end
 
+--- @param ctx table The draw context with cache
+--- @param vm table The match view model
+--- @return nil
 local function drawTeamMarkers(ctx, vm)
 	if not vm or not vm.ready then return end
 	if not vm.teamOf or not vm.outOf then return end
@@ -256,7 +288,7 @@ local function drawTeamMarkers(ctx, vm)
 				local m = markers[n] or {}
 				markers[n] = m
 				m.pos = VecAdd(GetPlayerTransform(pid).pos, _markerPosOffset)
-				m.offset = _markerLabelOffset
+				m.offset = { _markerLabelOffset[1], _markerLabelOffset[2], _markerLabelOffset[3] }
 				m.color = color
 				m.label = HS.engine.playerName(pid)
 				m.lineOfSightRequired = true
@@ -273,6 +305,8 @@ local function drawTeamMarkers(ctx, vm)
 	hudDrawWorldMarkers(markers)
 end
 
+--- @param vm table The match view model
+--- @return nil
 local function drawPickRoleHint(vm)
 	if not vm or not vm.ready then return end
 	if not vm.teamOf or not vm.outOf then return end
@@ -297,6 +331,8 @@ local function drawPickRoleHint(vm)
 		local seekerPos = GetPlayerTransform(localId).pos
 		local minDot = 0.97
 
+		--- @param pid number The target player ID
+		--- @return number The dot product between aim direction and target
 		local function aimDotTo(pid)
 			local to = VecSub(aimPos(pid), camPos)
 			local dist = VecLength(to)
@@ -343,6 +379,9 @@ local function drawPickRoleHint(vm)
 		end
 	end
 
+	--- @param alpha number The opacity value (0 to 1)
+	--- @param iconSize number|nil The icon size in pixels
+	--- @return nil
 	local function drawTagPromptGlyph(alpha, iconSize)
 		alpha = HS.util.clamp(tonumber(alpha) or 1, 0, 1)
 		local icon = (HS.ui and HS.ui.icons and HS.ui.icons.tag) or "ui/hud/crosshair-hand.png"
@@ -448,6 +487,11 @@ local function drawPickRoleHint(vm)
 	UiPop()
 end
 
+--- @summary Draw all in-game HUD elements including timer, markers, and overlays.
+--- @param _dt number Delta time since last frame
+--- @param ctx table The draw context with cache
+--- @param vm table The match view model
+--- @return nil
 function HS.cli.drawInGame(_dt, ctx, vm)
 	if not vm or not vm.ready then return end
 

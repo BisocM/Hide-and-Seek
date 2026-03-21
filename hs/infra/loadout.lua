@@ -7,27 +7,39 @@ local L = HS.infra.loadout
 local TEAM_NAMES = { [0] = "spectator", [1] = "seekers", [2] = "hiders" }
 local ASSIGN_LABELS = { [0] = "off", [1] = "seekers", [2] = "hiders", [3] = "both" }
 
+--- @param id number The team ID
+--- @return string The human-readable team name
 local function teamLabel(id)
 	return TEAM_NAMES[tonumber(id) or 0] or ("team" .. tostring(id))
 end
 
+--- @param msg string The debug message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function log(msg, data)
 	if HS.log and HS.log.debug then
 		HS.log.debug(msg, data)
 	end
 end
 
+--- @param msg string The info message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logInfo(msg, data)
 	if HS.log and HS.log.info then
 		HS.log.info(msg, data)
 	end
 end
 
+--- @return table|nil The player tools API or nil
 local function toolApi()
 	return HS.infra and HS.infra.playerTools or nil
 end
 
---- Enable or disable a tool for a specific player (MP 2.0 per-player).
+--- @param toolId string The tool identifier
+--- @param enabled boolean Whether to enable or disable the tool
+--- @param playerId number The target player ID
+--- @return boolean True if the operation succeeded
 local function safeSetToolEnabled(toolId, enabled, playerId)
 	local api = toolApi()
 	if api and api.setEnabled then
@@ -36,7 +48,8 @@ local function safeSetToolEnabled(toolId, enabled, playerId)
 	return false
 end
 
---- Get the currently equipped tool for a player.
+--- @param playerId number The player ID to query
+--- @return string The equipped tool ID or empty string
 local function safeGetPlayerTool(playerId)
 	local api = toolApi()
 	if api and api.getEquipped then
@@ -45,7 +58,9 @@ local function safeGetPlayerTool(playerId)
 	return ""
 end
 
---- Force-equip a tool for a player (MP 2.0: toolId first, playerId second).
+--- @param playerId number The player ID
+--- @param toolId string The tool to equip
+--- @return boolean True if the operation succeeded
 local function safeSetPlayerTool(playerId, toolId)
 	local api = toolApi()
 	if api and api.setEquipped then
@@ -54,7 +69,10 @@ local function safeSetPlayerTool(playerId, toolId)
 	return false
 end
 
---- Set ammo for a tool for a specific player (MP 2.0 per-player).
+--- @param toolId string The tool identifier
+--- @param ammo number The ammo count to set
+--- @param playerId number The target player ID
+--- @return boolean True if the operation succeeded
 local function safeSetAmmo(toolId, ammo, playerId)
 	local api = toolApi()
 	if api and api.setAmmo then
@@ -63,6 +81,9 @@ local function safeSetAmmo(toolId, ammo, playerId)
 	return false
 end
 
+--- @param loadout table|nil The loadout configuration
+--- @param toolId string The tool identifier
+--- @return number The assignment value for the tool
 local function assignFor(loadout, toolId)
 	if not loadout then return 0 end
 	local a = loadout.assign
@@ -76,13 +97,21 @@ local function assignFor(loadout, toolId)
 	return math.floor(tonumber(v) or 0)
 end
 
+--- @param loadout table|nil The loadout configuration
+--- @param toolId string The tool identifier
+--- @param teamId number The team ID
+--- @param spectating boolean Whether the player is spectating
+--- @return boolean True if the tool is allowed
 local function allowedFor(loadout, toolId, teamId, spectating)
 	if spectating then return false end
 	if not (HS.loadout and HS.loadout.allowed) then return false end
 	return HS.loadout.allowed(assignFor(loadout, toolId), teamId) == true
 end
 
---- Find the first allowed tool for a player on a given team.
+--- @param loadout table|nil The loadout configuration
+--- @param teamId number The team ID
+--- @param spectating boolean Whether the player is spectating
+--- @return string The first allowed tool ID or empty string
 local function firstAllowedTool(loadout, teamId, spectating)
 	if spectating then return "" end
 	local tools = (loadout and type(loadout.tools) == "table") and loadout.tools or {}
@@ -95,6 +124,8 @@ local function firstAllowedTool(loadout, teamId, spectating)
 	return ""
 end
 
+--- @param state table The game state to attach cache to
+--- @return table The loadout enforcement cache
 local function ensureCache(state)
 	state._loadoutCache = state._loadoutCache or {
 		active = false,
@@ -107,6 +138,8 @@ local function ensureCache(state)
 	return state._loadoutCache
 end
 
+--- @param cache table The loadout enforcement cache
+--- @return nil
 local function deactivate(cache)
 	logInfo("loadout enforcement disabled")
 	cache.active = false
@@ -115,7 +148,8 @@ local function deactivate(cache)
 	cache.playerToolState = {}
 end
 
---- Build a string key for the current tool-assign configuration.
+--- @param loadout table The loadout configuration
+--- @return string A string key representing the current tool assignments
 local function buildToolsKey(loadout)
 	if type(loadout.tools) ~= "table" or #loadout.tools == 0 then
 		return ""
@@ -129,11 +163,16 @@ local function buildToolsKey(loadout)
 	return table.concat(parts, ",")
 end
 
---- Get or create the per-player tracking table.
+--- @param playerId number The player ID
+--- @param toolId string The tool identifier
+--- @return string A composite cache key for player-tool state
 local function playerCacheKey(playerId, toolId)
 	return tostring(playerId) .. ":" .. tostring(toolId)
 end
 
+--- @summary Reset loadout enforcement for the given state.
+--- @param state table The game state containing loadout cache
+--- @return nil
 function L.reset(state)
 	if type(state) ~= "table" then return end
 	local cache = ensureCache(state)
@@ -142,6 +181,9 @@ function L.reset(state)
 	end
 end
 
+--- @summary Enforce loadout restrictions and infinite ammo each frame.
+--- @param state table The current game state with settings and players
+--- @return nil
 function L.tick(state)
 	if type(state) ~= "table" or type(state.settings) ~= "table" then return end
 

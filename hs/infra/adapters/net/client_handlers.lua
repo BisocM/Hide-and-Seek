@@ -6,10 +6,16 @@ local N = HS.net.client
 
 N.handlers = N.handlers or {}
 
+--- @summary Initialize the client handler registry.
+--- @return nil
 function N.init()
 	N.handlers = N.handlers or {}
 end
 
+--- @summary Register a named event handler for client-side dispatch.
+--- @param name string The event name to register
+--- @param fn function The handler function to invoke
+--- @return boolean True if registration succeeded
 function N.register(name, fn)
 	name = tostring(name or "")
 	if name == "" or type(fn) ~= "function" then
@@ -19,18 +25,28 @@ function N.register(name, fn)
 	return true
 end
 
+--- @summary Dispatch an event by name to its registered handler.
+--- @param name string The event name to dispatch
+--- @param ... any Arguments forwarded to the handler
+--- @return boolean True if dispatch succeeded, false otherwise
 function N.dispatch(name, ...)
 	local fn = N.handlers and N.handlers[tostring(name or "")]
 	if type(fn) ~= "function" then return false end
 	return pcall(fn, ...)
 end
 
+--- @param msg string The warning message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logWarn(msg, data)
 	if HS.log and HS.log.warn then
 		HS.log.warn(msg, data)
 	end
 end
 
+--- @param name string The client function name to call
+--- @param ... any Arguments forwarded to the client function
+--- @return boolean True if the call succeeded
 local function callClientFn(name, ...)
 	local fn = client and client[name]
 	if type(fn) ~= "function" then
@@ -44,6 +60,7 @@ local function callClientFn(name, ...)
 	return true
 end
 
+--- @return nil
 local function registerDefaultEventHandlers()
 	local types = HS.contracts and HS.contracts.eventTypes
 	if not types then
@@ -88,6 +105,9 @@ end
 
 registerDefaultEventHandlers()
 
+--- @summary Receive and dispatch a server event envelope on the client.
+--- @param envelope table The server event envelope to validate and dispatch
+--- @return nil
 function client.hs_event(envelope)
 	local validate = HS.contracts and HS.contracts.validate
 	local env, err = validate and validate.eventEnvelope and validate.eventEnvelope(envelope)

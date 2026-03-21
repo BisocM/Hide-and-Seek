@@ -9,6 +9,8 @@ A.ids = A.ids or {
 	superjump = "superjump",
 }
 
+--- @param def table The ability definition to register or queue
+--- @return boolean True if registered or queued successfully
 local function register(def)
 	if type(A.register) == "function" then
 		return A.register(def)

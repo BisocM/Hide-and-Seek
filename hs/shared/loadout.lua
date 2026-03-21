@@ -30,6 +30,8 @@ L._basegameTools = L._basegameTools or {
 	"explosive",
 }
 
+--- @param key string The registry key to check
+--- @return boolean True if the key exists
 local function safeHasKey(key)
 	if HS.engine and HS.engine.hasKey then
 		return HS.engine.hasKey(key) == true
@@ -37,6 +39,8 @@ local function safeHasKey(key)
 	return false
 end
 
+--- @param prefix string The key prefix to list children of
+--- @return table|nil Array of child key names, or nil on failure
 local function safeListKeys(prefix)
 	if HS.engine and HS.engine.listKeys then
 		local v = HS.engine.listKeys(prefix)
@@ -47,6 +51,9 @@ local function safeListKeys(prefix)
 	return nil
 end
 
+--- @param key string The registry key to read
+--- @param default string The fallback value
+--- @return string The stored string or the default
 local function safeGetString(key, default)
 	if HS.engine and HS.engine.getString then
 		local s = tostring(HS.engine.getString(key, default) or "")
@@ -57,11 +64,15 @@ local function safeGetString(key, default)
 	return default
 end
 
+--- @param list table Array of strings to join
+--- @return string Comma-separated string
 local function encodeCsv(list)
 	if type(list) ~= "table" or #list == 0 then return "" end
 	return table.concat(list, ",")
 end
 
+--- @param s string Comma-separated string to split
+--- @return table Array of non-empty string parts
 local function decodeCsv(s)
 	s = tostring(s or "")
 	if s == "" then return {} end
@@ -75,6 +86,8 @@ local function decodeCsv(s)
 	return out
 end
 
+--- @param list table Array of values to convert
+--- @return table Set table with values as keys mapped to true
 local function makeSet(list)
 	local set = {}
 	for i = 1, #list do
@@ -85,11 +98,16 @@ end
 
 L._basegameSet = L._basegameSet or makeSet(L._basegameTools)
 
+--- @summary Get the persistence key prefix for loadout data.
+--- @return string The loadout save prefix string
 function L.savePrefix()
 	local p = (HS.settings and HS.settings.savePrefix) or "savegame.mod.settings.hs."
 	return p .. "loadout."
 end
 
+--- @summary Clamp a team assignment value to the valid range [0..3].
+--- @param v number The raw assignment value
+--- @return number The clamped assignment value
 function L.clampAssign(v)
 	v = math.floor(tonumber(v) or 0)
 	if v < 0 then return 0 end
@@ -97,6 +115,9 @@ function L.clampAssign(v)
 	return v
 end
 
+--- @summary Get the default team assignment for a tool id.
+--- @param toolId string The tool identifier
+--- @return number The default assignment constant (ASSIGN_OFF or ASSIGN_BOTH)
 function L.defaultAssignFor(toolId)
 	toolId = tostring(toolId or "")
 	if toolId == "" then return L.ASSIGN_OFF end
@@ -106,6 +127,10 @@ function L.defaultAssignFor(toolId)
 	return L.ASSIGN_OFF
 end
 
+--- @summary Check whether a tool is allowed for a given team.
+--- @param assign number The tool's team assignment value
+--- @param teamId number The team identifier to check against
+--- @return boolean True if the tool is allowed for the specified team
 function L.allowed(assign, teamId)
 	assign = L.clampAssign(assign)
 	teamId = tonumber(teamId) or 0
@@ -115,11 +140,15 @@ function L.allowed(assign, teamId)
 	return false
 end
 
+--- @param path string The registry path to check
+--- @return boolean True if the path represents an enforceable tool leaf
 local function isToolLeaf(path)
 	-- The `.enabled` key is what we enforce against. If it doesn't exist, we can't safely toggle.
 	return safeHasKey(path .. ".enabled")
 end
 
+--- @summary Discover available tools from the game registry with metadata.
+--- @return table Array of {id=string, name=string, index=number|nil} tool info entries
 function L.discoverToolInfo()
 	-- Returns { { id=string, name=string, index=number|nil }, ... }
 	local out = {}
@@ -179,6 +208,8 @@ function L.discoverToolInfo()
 	return out
 end
 
+--- @summary Discover available tool ids, falling back to a baseline list.
+--- @return table Array of tool id strings
 function L.discoverTools()
 	local info = L.discoverToolInfo()
 	if type(info) == "table" and #info > 0 then
@@ -197,6 +228,10 @@ function L.discoverTools()
 	return ids
 end
 
+--- @summary Normalize a loadout table by merging with a base and deduplicating tools.
+--- @param input table|nil The raw loadout input
+--- @param base table|nil The base loadout to merge against
+--- @return table Normalized loadout with enabled, infiniteAmmo, tools, and assign fields
 function L.normalize(input, base)
 	base = base or { enabled = false, infiniteAmmo = true, tools = {}, assign = {} }
 	input = input or {}
@@ -237,6 +272,10 @@ function L.normalize(input, base)
 	return out
 end
 
+--- @summary Read loadout configuration from persistent storage.
+--- @param persist table|nil The persistence provider, defaults to HS.persist
+--- @param opts table|nil Options table; discoverIfMissing triggers tool discovery if no list is saved
+--- @return table Normalized loadout table
 function L.readPersist(persist, opts)
 	opts = opts or {}
 	local discoverIfMissing = opts.discoverIfMissing == true
@@ -274,6 +313,10 @@ function L.readPersist(persist, opts)
 	return L.normalize({ enabled = enabled, infiniteAmmo = infiniteAmmo, tools = tools, assign = assign })
 end
 
+--- @summary Write loadout configuration to persistent storage.
+--- @param persist table|nil The persistence provider, defaults to HS.persist
+--- @param loadout table|nil The loadout data to save
+--- @return boolean True if successfully written
 function L.writePersist(persist, loadout)
 	local P = persist or HS.persist
 	if not P or not P.ns then return false end

@@ -5,6 +5,9 @@
 HS = HS or {}
 HS.srv = HS.srv or {}
 
+--- @param key string The i18n key to translate
+--- @param params table|nil Optional interpolation parameters
+--- @return string The translated string or the key itself
 local function hsT(key, params)
 	if HS and HS.t then
 		return HS.t(key, params)
@@ -12,6 +15,9 @@ local function hsT(key, params)
 	return tostring(key)
 end
 
+--- @param text string|nil The text or i18n key to resolve
+--- @param params table|nil Optional interpolation parameters
+--- @return string The resolved text string
 local function hsText(text, params)
 	if type(text) == "string" and string.sub(text, 1, 3) == "hs." then
 		return hsT(text, params)
@@ -19,6 +25,8 @@ local function hsText(text, params)
 	return tostring(text or "")
 end
 
+--- @param teamId number The team ID to join, or 0 to leave
+--- @return nil
 local function requestTeamJoin(teamId)
 	local localId = (HS.engine and HS.engine.localPlayerId and HS.engine.localPlayerId()) or GetLocalPlayer()
 	if HS.app and HS.app.commands and HS.app.commands.teamJoin then
@@ -37,6 +45,7 @@ _LOCKTIME = 2.5
 _teamState = { time=0.0, pendingTeamSwaps = {}, stateTime = 0.0, skippedCountdown = false }
 client._teamState = { stateTime = 0.0, prevState = _WAITING }
 
+--- @return table|nil The shared team state table, or nil if unavailable
 local function ensureSharedTeamState()
 	if type(shared) ~= "table" then
 		return nil
@@ -65,7 +74,9 @@ local function ensureSharedTeamState()
 	return st
 end
 
---- Initialize the team system with a given number of teams (server).
+--- @summary Initialize the team system with a given number of teams.
+--- @param teamCount number The number of teams to create
+--- @return nil
 function teamsInit(teamCount)
     shared._teamState = { teams={}, state = _WAITING, maxDiff = nil }
     for i=1,teamCount do
@@ -77,7 +88,9 @@ function teamsInit(teamCount)
     end
 end
 
---- Get the configured color for a team.
+--- @summary Get the configured color for a team.
+--- @param teamId number The team ID
+--- @return table RGBA color table for the team
 function teamsGetColor(teamId)
 	local st = ensureSharedTeamState()
 	if not st or st.teams[teamId] == nil then
@@ -86,21 +99,27 @@ function teamsGetColor(teamId)
 	return st.teams[teamId].color
 end
 
---- Set custom colors for all teams (server).
+--- @summary Set custom colors for all teams.
+--- @param colors table Array of RGBA color tables, one per team
+--- @return nil
 function teamsSetColors(colors)
     for i=1,#shared._teamState.teams do
         shared._teamState.teams[i].color = colors[i]
     end
 end
 
---- Set custom names for all teams (server).
+--- @summary Set custom names for all teams.
+--- @param names table Array of name strings, one per team
+--- @return nil
 function teamsSetNames(names)
     for i=1,#shared._teamState.teams do
         shared._teamState.teams[i].name = names[i]
     end
 end
 
---- Set the maximum allowed difference between the largest and smallest team sizes (server).
+--- @summary Set the maximum allowed difference between team sizes.
+--- @param maxDiff number|nil The max allowed size difference, or nil to disable
+--- @return nil
 function teamsSetMaxDiff(maxDiff)
     if shared._teamState == nil then return end
     if maxDiff == nil then
@@ -110,7 +129,9 @@ function teamsSetMaxDiff(maxDiff)
     shared._teamState.maxDiff = math.max(0, tonumber(maxDiff) or 0)
 end
 
---- Get the configured team name for a given team ID.
+--- @summary Get the configured team name for a given team ID.
+--- @param teamId number The team ID
+--- @return string The team name
 function teamsGetName(teamId)
 	local st = ensureSharedTeamState()
 	if not st or st.teams[teamId] == nil then
@@ -119,7 +140,9 @@ function teamsGetName(teamId)
 	return st.teams[teamId].name
 end
 
---- Assign players to teams directly (server).
+--- @summary Assign players to teams directly.
+--- @param teams table Array of player ID arrays, one per team
+--- @return nil
 function teamsSetTeams(teams)
     local teamCount = #teams
 
@@ -128,7 +151,8 @@ function teamsSetTeams(teams)
     end
 end
 
---- Returns a lookup table mapping each player to their team ID.
+--- @summary Return a lookup table mapping each player to their team ID.
+--- @return table Map of player ID to team ID
 function teamsGetPlayerTeamsList()
     local playerTeamList = {}
 
@@ -139,7 +163,9 @@ function teamsGetPlayerTeamsList()
     return playerTeamList
 end
 
---- Get the list of players belonging to a specific team.
+--- @summary Get the list of players belonging to a specific team.
+--- @param teamId number The team ID
+--- @return table Array of player IDs on the team
 function teamsGetTeamPlayers(teamId)
 	local st = ensureSharedTeamState()
 	if not st or st.teams[teamId] == nil then
@@ -148,7 +174,8 @@ function teamsGetTeamPlayers(teamId)
 	return st.teams[teamId].players
 end
 
---- Returns a lookup table mapping each player ID to their current team color.
+--- @summary Return a lookup table mapping each player ID to their team color.
+--- @return table Map of player ID to RGBA color table
 function teamsGetPlayerColorsList()
     local playerColorList = {}
     
@@ -160,7 +187,9 @@ function teamsGetPlayerColorsList()
     return playerColorList
 end
 
---- Start the match or begin the team selection countdown (server).
+--- @summary Start the match or begin the team selection countdown.
+--- @param skipCountdown boolean|nil If true, skip countdown and start immediately
+--- @return nil
 function teamsStart(skipCountdown)
     if skipCountdown then
         shared._teamState.state = _DONE
@@ -174,13 +203,16 @@ function teamsStart(skipCountdown)
     end
 end
 
---- Check if team setup is complete and the match has started.
+--- @summary Check if team setup is complete and the match has started.
+--- @return boolean True if teams are finalized
 function teamsIsSetup()
 	local st = ensureSharedTeamState()
 	return st ~= nil and st.state == _DONE
 end
 
---- Get the team ID of a specific player.
+--- @summary Get the team ID of a specific player.
+--- @param playerId number The player ID to look up
+--- @return number The team ID, or 0 if unassigned
 function teamsGetTeamId(playerId)
 	local st = ensureSharedTeamState()
 	if not st then return 0 end
@@ -194,7 +226,9 @@ function teamsGetTeamId(playerId)
 	return 0
 end
 
---- Tick team logic (server).
+--- @summary Tick team logic each frame on the server.
+--- @param dt number Delta time since last tick
+--- @return boolean True if team setup just finished this tick
 function teamsTick(dt)
 
     _teamState.stateTime = _teamState.stateTime + dt
@@ -268,7 +302,8 @@ function teamsTick(dt)
 end
 
 
---- Get a list of players on the same team as the local player (client).
+--- @summary Get a list of players on the same team as the local player.
+--- @return table Array of player IDs on the local player's team
 function teamsGetLocalTeam()
     local team = {}
     local teamId = teamsGetTeamId(GetLocalPlayer())
@@ -282,7 +317,9 @@ function teamsGetLocalTeam()
 end
 
 
---- Render the team selection screen UI (client).
+--- @summary Render the team selection screen UI.
+--- @param dt number Delta time since last frame
+--- @return nil
 function teamsDraw(dt)
 	local st = ensureSharedTeamState()
 	if not st then return end
@@ -363,6 +400,9 @@ function teamsDraw(dt)
 end
 
 
+--- @param playerId number The player ID to test
+--- @param teamId number The target team ID
+--- @return boolean True if adding the player would exceed the max team size difference
 function _teamsWouldExceedMaxDiff(playerId, teamId)
     local maxDiff = shared._teamState.maxDiff
     if maxDiff == nil then return false end
@@ -418,6 +458,10 @@ function _teamsWouldExceedMaxDiff(playerId, teamId)
     return required > unassigned
 end
 
+--- @summary Queue a player to join or leave a team.
+--- @param playerId number The player ID requesting the change
+--- @param teamId number The target team ID, or 0 to leave
+--- @return boolean True if the request was accepted
 function HS.srv.queueTeamJoin(playerId, teamId)
     playerId = tonumber(playerId) or 0
     teamId = tonumber(teamId) or 0
@@ -445,6 +489,7 @@ function HS.srv.queueTeamJoin(playerId, teamId)
     return true
 end
 
+--- @return nil
 function _teamsAssignPlayers()
     for p in Players() do
         if teamsGetTeamId(p) == 0 then
@@ -474,6 +519,10 @@ function _teamsAssignPlayers()
     PostEvent("teamsupdated", teamsGetPlayerTeamsList(), teamColors)
 end
 
+--- @param teamId number The team ID to draw
+--- @param width number Box width in pixels
+--- @param height number Box height in pixels
+--- @return nil
 function _teamsDrawTeamBox(teamId, width, height)
     UiPush()
         
@@ -553,6 +602,8 @@ function _teamsDrawTeamBox(teamId, width, height)
     UiPop()
 end
 
+--- @param teamIndex number The team index
+--- @return table RGBA color table for the team
 function _teamsGetDefaultColor(teamIndex)
     if teamIndex == 1 then
         return COLOR_TEAM_2
@@ -567,6 +618,8 @@ function _teamsGetDefaultColor(teamIndex)
     return COLOR_WHITE
 end
 
+--- @param teamId number The team ID
+--- @return string The default team name
 function _teamsGetDefaultTeamName(teamId)
     if teamId == 1 then
         return "Team A"

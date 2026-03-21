@@ -4,6 +4,8 @@ HS.infra.world = HS.infra.world or {}
 
 local W = HS.infra.world
 
+--- @summary Collect all spawn transforms from the world by querying tagged locations.
+--- @return table Spawns table with seekers, hiders, spectators, and ffa arrays
 function W.collectSpawns()
 	local spawns = {
 		seekers = {},

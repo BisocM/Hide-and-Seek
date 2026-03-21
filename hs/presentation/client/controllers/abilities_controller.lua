@@ -16,19 +16,35 @@ local SLOT_FALLBACK_KEYS = {
 local PRESS_ANIM_SECONDS = 0.16
 local PRESS_ANIM_IN_FRACTION = 0.35
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @param t table The table to clear all keys from
+--- @return nil
 local function clearTable(t)
 	for k in pairs(t) do
 		t[k] = nil
 	end
 end
 
+--- @summary Register an ability implementation by ID.
+--- @param abilityId string The unique ability identifier
+--- @param impl table The ability implementation table with vfx/startFx/tickFx methods
+--- @return boolean True if registration succeeded
 function C.register(abilityId, impl)
 	abilityId = tostring(abilityId or "")
 	if abilityId == "" then return false end
@@ -48,6 +64,9 @@ if type(C._pendingImpl) == "table" then
 	end
 end
 
+--- @summary Lighten a team color for particle rendering.
+--- @param c table|nil The RGBA color table to lighten
+--- @return number, number, number The lightened r, g, b components
 function C.fx.lightenColor(c)
 	if type(c) ~= "table" then
 		return 0.85, 0.85, 0.95
@@ -58,6 +77,9 @@ function C.fx.lightenColor(c)
 	return r, g, b
 end
 
+--- @summary Check if a world position is within VFX rendering range of the local player.
+--- @param pos table The world position to test
+--- @return boolean True if the position is close enough to render VFX
 function C.fx.vfxInRange(pos)
 	local localId = HS.engine.localPlayerId()
 	if type(pos) ~= "table" then return true end
@@ -71,29 +93,43 @@ function C.fx.vfxInRange(pos)
 	return (tonumber(dist) or 0) <= 120.0
 end
 
+--- @param phase string The current game phase
+--- @return boolean True if the phase is hiding or seeking
 local function isActivePhase(phase)
 	return phase == HS.const.PHASE_HIDING or phase == HS.const.PHASE_SEEKING
 end
 
+--- @param vm table|nil The match view model
+--- @return boolean True if the local player is an active hider
 local function isLocalHider(vm)
 	if not vm or not vm.me then return false end
 	return vm.me.team == HS.const.TEAM_HIDERS and vm.me.out ~= true and vm.me.spectating ~= true
 end
 
+--- @param vm table|nil The match view model
+--- @return boolean True if hider abilities are enabled in settings
 local function hiderAbilitiesEnabled(vm)
 	if not vm or not vm.settings then return true end
 	return vm.settings.hiderAbilitiesEnabled ~= false
 end
 
+--- @param vm table|nil The match view model
+--- @param def table|nil The ability definition
+--- @return table|nil The ability state from the view model
 local function abilityVm(vm, def)
 	if not vm or not def or not vm.abilities then return nil end
 	return vm.abilities[def.id]
 end
 
+--- @param def table|nil The ability definition
+--- @return number The UI slot index for this ability
 local function abilitySlot(def)
 	return math.floor(tonumber(def and (def.slot or (def.ui and def.ui.slot))) or 0)
 end
 
+--- @param def table|nil The ability definition
+--- @param slot number|nil The override slot index
+--- @return string The input key name for triggering the ability
 local function abilityInputKey(def, slot)
 	slot = tonumber(slot) or abilitySlot(def)
 	if slot >= 3 and slot <= SIDEBAR_SLOT_COUNT then
@@ -106,6 +142,9 @@ local function abilityInputKey(def, slot)
 	return SLOT_FALLBACK_KEYS[slot] or ""
 end
 
+--- @param abilityId string The ability identifier
+--- @param now number|nil The current timestamp
+--- @return nil
 local function beginPressAnim(abilityId, now)
 	abilityId = tostring(abilityId or "")
 	if abilityId == "" then return end
@@ -117,6 +156,9 @@ local function beginPressAnim(abilityId, now)
 	}
 end
 
+--- @param abilityId string The ability identifier
+--- @param now number|nil The current timestamp
+--- @return number The current press animation amount (0 to 1)
 local function pressAnimAmount(abilityId, now)
 	abilityId = tostring(abilityId or "")
 	if abilityId == "" then return 0 end
@@ -142,6 +184,9 @@ local function pressAnimAmount(abilityId, now)
 	return clamp(1.0 - ((p - PRESS_ANIM_IN_FRACTION) / outSpan), 0, 1)
 end
 
+--- @param abilityId string The ability identifier
+--- @param now number|nil The current timestamp
+--- @return number The predicted armed-until timestamp, or 0
 local function getPredictedArmedUntil(abilityId, now)
 	abilityId = tostring(abilityId or "")
 	local map = C._predictedArmedUntil
@@ -157,6 +202,9 @@ local function getPredictedArmedUntil(abilityId, now)
 	return untilAt
 end
 
+--- @param def table|nil The ability definition with trigger and cfg
+--- @param now number|nil The current timestamp
+--- @return nil
 local function setPredictedArmed(def, now)
 	if type(def) ~= "table" then return end
 	if type(def.trigger) ~= "table" then return end
@@ -169,6 +217,8 @@ local function setPredictedArmed(def, now)
 	C._predictedArmedUntil[tostring(def.id or "")] = now + armSeconds
 end
 
+--- @param abilityId string The ability identifier to clear prediction for
+--- @return nil
 local function clearPredictedArmed(abilityId)
 	abilityId = tostring(abilityId or "")
 	if abilityId == "" then return end
@@ -177,10 +227,13 @@ local function clearPredictedArmed(abilityId)
 	end
 end
 
+--- @return string The mimic prop ability identifier
 local function mimicAbilityId()
 	return (HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop"
 end
 
+--- @param reason string The mimic failure reason
+--- @return string The localization key for the toast message
 local function mimicToastKey(reason)
 	if HS.contracts and HS.contracts.abilityErrors and HS.contracts.abilityErrors.mimicToastKey then
 		return HS.contracts.abilityErrors.mimicToastKey(reason)
@@ -188,6 +241,7 @@ local function mimicToastKey(reason)
 	return "hs.toast.mimicUnavailable"
 end
 
+--- @return table The mimic selection state, initialized if needed
 local function ensureMimicSelection()
 	C._mimicSelection = C._mimicSelection or {
 		active = false,
@@ -201,6 +255,7 @@ local function ensureMimicSelection()
 	return C._mimicSelection
 end
 
+--- @return nil
 local function clearMimicSelection()
 	local s = ensureMimicSelection()
 	s.active = false
@@ -211,6 +266,9 @@ local function clearMimicSelection()
 	s.keyName = ""
 end
 
+--- @param vm table|nil The match view model
+--- @param now number|nil The current timestamp
+--- @return boolean True if the local player has an active mimic ability
 local function isLocalMimicActive(vm, now)
 	if not vm or not vm.me or not vm.abilities then
 		return false
@@ -223,6 +281,9 @@ local function isLocalMimicActive(vm, now)
 	return untilAt > (tonumber(now) or HS.engine.now())
 end
 
+--- @param vm table|nil The match view model
+--- @param now number|nil The current timestamp
+--- @return nil
 local function updateMimicCamera(vm, now)
 	C._mimicCamera = C._mimicCamera or {
 		active = false,
@@ -265,6 +326,9 @@ local function updateMimicCamera(vm, now)
 	cam.active = active
 end
 
+--- @param key string The toast localization key
+--- @param seconds number|nil The display duration in seconds
+--- @return nil
 local function showToastKey(key, seconds)
 	if not (HS.cli and HS.cli.toast and HS.cli.toast.show) then
 		return
@@ -272,6 +336,8 @@ local function showToastKey(key, seconds)
 	HS.cli.toast.show({ key = tostring(key or "") }, tonumber(seconds) or 1.2)
 end
 
+--- @param localPlayerId number The local player's ID
+--- @return number The body ID under the player's crosshair, or 0
 local function pickMimicBody(localPlayerId)
 	local pid = tonumber(localPlayerId) or 0
 	if pid <= 0 then
@@ -299,6 +365,9 @@ local function pickMimicBody(localPlayerId)
 	return 0
 end
 
+--- @param bodyId number The body ID to validate
+--- @param playerId number The player attempting to mimic
+--- @return boolean, string Whether the body is valid and the failure reason
 local function validateMimicBody(bodyId, playerId)
 	bodyId = tonumber(bodyId) or 0
 	playerId = tonumber(playerId) or 0
@@ -315,6 +384,9 @@ local function validateMimicBody(bodyId, playerId)
 	return true, ""
 end
 
+--- @param bodyId number The body ID to highlight
+--- @param valid boolean Whether the body is a valid mimic target
+--- @return nil
 local function drawMimicHighlight(bodyId, valid)
 	bodyId = tonumber(bodyId) or 0
 	if bodyId <= 0 then return end
@@ -339,6 +411,12 @@ local function drawMimicHighlight(bodyId, valid)
 	end
 end
 
+--- @param vm table The match view model
+--- @param def table The mimic ability definition
+--- @param cd number Cooldown time remaining
+--- @param armed boolean Whether the ability is currently armed
+--- @param now number The current timestamp
+--- @return boolean True if the input was handled by mimic logic
 local function handleMimicAbilityInput(vm, def, cd, armed, now)
 	local sel = ensureMimicSelection()
 	local keyName = abilityInputKey(def)
@@ -387,6 +465,8 @@ local function handleMimicAbilityInput(vm, def, cd, armed, now)
 	return true
 end
 
+--- @summary Initialize the abilities controller state.
+--- @return nil
 function C.init()
 	C._vfxQueue = C._vfxQueue or {}
 	C._emitters = C._emitters or {}
@@ -397,6 +477,13 @@ function C.init()
 	ensureMimicSelection()
 end
 
+--- @summary Queue a VFX event for an ability to be rendered next frame.
+--- @param abilityId string The ability identifier
+--- @param pos table The primary world position
+--- @param dir table The direction vector
+--- @param pos2 table The secondary world position
+--- @param sourcePlayerId number The player who triggered the ability
+--- @return nil
 function C.enqueueVfx(abilityId, pos, dir, pos2, sourcePlayerId)
 	C._vfxQueue = C._vfxQueue or {}
 	local q = C._vfxQueue
@@ -406,12 +493,15 @@ function C.enqueueVfx(abilityId, pos, dir, pos2, sourcePlayerId)
 	q[#q + 1] = { id = tostring(abilityId or ""), pos = pos, dir = dir, pos2 = pos2, pid = tonumber(sourcePlayerId) or 0 }
 end
 
+--- @param em table The emitter to add to the active list
+--- @return nil
 local function addEmitter(em)
 	if type(em) ~= "table" then return end
 	C._emitters = C._emitters or {}
 	C._emitters[#C._emitters + 1] = em
 end
 
+--- @return table A fresh or recycled emitter table
 local function allocEmitter()
 	C._emitterPool = C._emitterPool or {}
 	local pool = C._emitterPool
@@ -423,6 +513,8 @@ local function allocEmitter()
 	return {}
 end
 
+--- @param em table The emitter to release back to the pool
+--- @return nil
 local function releaseEmitter(em)
 	if type(em) ~= "table" then return end
 	clearTable(em)
@@ -430,6 +522,9 @@ local function releaseEmitter(em)
 	C._emitterPool[#C._emitterPool + 1] = em
 end
 
+--- @param dt number Delta time since last tick
+--- @param ctx table|nil The tick context
+--- @return nil
 local function tickEmitters(dt, ctx)
 	local list = C._emitters
 	if not list or #list == 0 then return end
@@ -458,6 +553,7 @@ local function tickEmitters(dt, ctx)
 	end
 end
 
+--- @return nil
 local function flushVfxQueue()
 	local q = C._vfxQueue
 	if not q or #q == 0 then return end
@@ -494,6 +590,11 @@ local function flushVfxQueue()
 	end
 end
 
+--- @summary Process ability inputs, VFX, and mimic camera each frame.
+--- @param _dt number Delta time since last tick
+--- @param _ctx table|nil The tick context
+--- @param vm table|nil The match view model
+--- @return nil
 function C.tick(_dt, _ctx, vm)
 	flushVfxQueue()
 	tickEmitters(_dt, _ctx)
@@ -571,6 +672,10 @@ function C.tick(_dt, _ctx, vm)
 	end
 end
 
+--- @param path string The icon image path
+--- @param size number The icon display size in pixels
+--- @param alpha number The opacity value (0 to 1)
+--- @return nil
 local function drawAbilityIcon(path, size, alpha)
 	path = tostring(path or "")
 	if path == "" then return end
@@ -622,6 +727,9 @@ local function drawAbilityIcon(path, size, alpha)
 	UiPop()
 end
 
+--- @param def table|nil The ability definition
+--- @param slot number|nil The override slot index
+--- @return string The uppercase key label for display
 local function abilityKeyText(def, slot)
 	local keyName = abilityInputKey(def, slot)
 	if keyName == "" then return "" end
@@ -630,6 +738,9 @@ local function abilityKeyText(def, slot)
 	return string.upper(key)
 end
 
+--- @param defs table Array of ability definitions
+--- @param slotCount number The total number of sidebar slots
+--- @return table Map of slot index to ability definition
 local function slotAbilityMap(defs, slotCount)
 	local out = {}
 	local nextAuto = 1
@@ -649,6 +760,11 @@ local function slotAbilityMap(defs, slotCount)
 	return out
 end
 
+--- @param label string The key label text
+--- @param keySize number The keycap size in pixels
+--- @param teamColor table|nil The team color RGBA table
+--- @param alpha number The opacity value (0 to 1)
+--- @return nil
 local function drawSidebarKeycap(label, keySize, teamColor, alpha)
 	label = tostring(label or "")
 	if label == "" then return end
@@ -670,6 +786,10 @@ local function drawSidebarKeycap(label, keySize, teamColor, alpha)
 	UiPop()
 end
 
+--- @summary Draw the ability sidebar HUD and mimic selection overlay.
+--- @param _ctx table|nil The draw context
+--- @param vm table|nil The match view model
+--- @return nil
 function C.draw(_ctx, vm)
 	if not vm or not vm.ready then return end
 	if not isActivePhase(vm.phase) then return end

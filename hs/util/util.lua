@@ -1,20 +1,30 @@
 HS = HS or {}
 HS.util = HS.util or {}
 
+--- @summary Get the current game time.
+--- @return number The current time in seconds
 function HS.util.now()
 	return GetTime()
 end
 
+--- @summary Clamp a number between a minimum and maximum value.
+--- @param x number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 function HS.util.clamp(x, a, b)
+	x = tonumber(x) or 0
+	a = tonumber(a) or 0
+	b = tonumber(b) or 0
 	if x < a then return a end
 	if x > b then return b end
 	return x
 end
 
-function HS.util.round(x)
-	return math.floor(x + 0.5)
-end
-
+--- @summary Recursively deep-copy a value, handling circular references.
+--- @param v any The value to copy
+--- @param seen table|nil Internal table tracking visited references
+--- @return any A deep copy of the value
 function HS.util.deepcopy(v, seen)
 	if type(v) ~= "table" then return v end
 	seen = seen or {}
@@ -27,15 +37,8 @@ function HS.util.deepcopy(v, seen)
 	return t
 end
 
-function HS.util.keysSorted(t)
-	local ks = {}
-	for k, _ in pairs(t or {}) do
-		table.insert(ks, k)
-	end
-	table.sort(ks)
-	return ks
-end
-
+--- @summary Get a sorted array of all player IDs.
+--- @return table Sorted array of player IDs
 function HS.util.getPlayersSorted()
 	if HS and HS.engine and HS.engine.playersSorted then
 		local ctx = HS.ctx and HS.ctx.get and HS.ctx.get() or nil
@@ -46,56 +49,17 @@ function HS.util.getPlayersSorted()
 	return ids
 end
 
-function HS.util.countTeam(players, teamId)
-	local n = 0
-	for _, pid in ipairs(HS.util.getPlayersSorted()) do
-		local p = players[pid]
-		if p and p.team == teamId then n = n + 1 end
-	end
-	return n
-end
-
-function HS.util.anyHidersAlive(players)
-	for _, pid in ipairs(HS.util.getPlayersSorted()) do
-		local p = players[pid]
-		if p and p.team == HS.const.TEAM_HIDERS and not p.out then
-			return true
-		end
-	end
-	return false
-end
-
-function HS.util.hidersRemaining(players)
-	local n = 0
-	for _, pid in ipairs(HS.util.getPlayersSorted()) do
-		local p = players[pid]
-		if p and p.team == HS.const.TEAM_HIDERS and not p.out then
-			n = n + 1
-		end
-	end
-	return n
-end
-
-function HS.util.seekersCount(players)
-	local n = 0
-	for _, pid in ipairs(HS.util.getPlayersSorted()) do
-		local p = players[pid]
-		if p and p.team == HS.const.TEAM_SEEKERS and not p.out then
-			n = n + 1
-		end
-	end
-	return n
-end
-
+--- @summary Compute the Euclidean distance between two vectors.
+--- @param a table The first vector
+--- @param b table The second vector
+--- @return number The distance between a and b
 function HS.util.vecDist(a, b)
 	return VecLength(VecSub(a, b))
 end
 
-function HS.util.pickRandom(list)
-	if not list or #list == 0 then return nil end
-	return list[GetRandomInt(1, #list)]
-end
-
+--- @summary Format a duration in seconds as a human-readable string.
+--- @param sec number The duration in seconds
+--- @return string Formatted string like "1:05" or "30s"
 function HS.util.formatSeconds(sec)
 	sec = math.max(0, tonumber(sec) or 0)
 	local m = math.floor(sec / 60)

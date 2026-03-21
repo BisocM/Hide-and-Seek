@@ -4,6 +4,9 @@ HS.contracts.abilityErrors = HS.contracts.abilityErrors or {}
 
 local E = HS.contracts.abilityErrors
 
+--- @summary Map a mimic ability failure reason to a localized toast key.
+--- @param reason string|nil The failure reason code from the mimic ability check
+--- @return string The toast localization key for the given reason
 function E.mimicToastKey(reason)
 	reason = tostring(reason or "")
 	if reason == "no_pick" or reason == "world_body" or reason == "not_dynamic" then

@@ -5,12 +5,17 @@ HS.cli.spectate = HS.cli.spectate or {}
 
 local S = HS.cli.spectate
 
+--- @param t table The array to clear
+--- @return nil
 local function clearArray(t)
 	for i = #t, 1, -1 do
 		t[i] = nil
 	end
 end
 
+--- @param vm table The match view model
+--- @param pid number The player ID to check
+--- @return boolean True if the player is valid and on an active team
 local function isActivePlayer(vm, pid)
 	if pid == 0 then return false end
 	if not IsPlayerValid(pid) then return false end
@@ -19,6 +24,10 @@ local function isActivePlayer(vm, pid)
 	return team == HS.const.TEAM_SEEKERS or team == HS.const.TEAM_HIDERS
 end
 
+--- @param ctx table The tick context with cache
+--- @param vm table The match view model
+--- @param teamId number The team ID to filter candidates by
+--- @return table Array of candidate player IDs
 local function fillCandidates(ctx, vm, teamId)
 	local out = ctx.cache._spectateCandidates or {}
 	ctx.cache._spectateCandidates = out
@@ -32,6 +41,9 @@ local function fillCandidates(ctx, vm, teamId)
 	return out
 end
 
+--- @param ctx table The tick context with cache
+--- @param vm table The match view model
+--- @return table Array of all active candidate player IDs
 local function fillAnyCandidates(ctx, vm)
 	local out = ctx.cache._spectateCandidates or {}
 	ctx.cache._spectateCandidates = out
@@ -45,6 +57,9 @@ local function fillAnyCandidates(ctx, vm)
 	return out
 end
 
+--- @param candidates table Array of candidate player IDs
+--- @param pid number The player ID to remove
+--- @return nil
 local function removeCandidate(candidates, pid)
 	pid = tonumber(pid) or 0
 	if pid == 0 then return end
@@ -56,6 +71,8 @@ local function removeCandidate(candidates, pid)
 	end
 end
 
+--- @param candidates table Array of candidate player IDs (may contain 0s)
+--- @return number A randomly chosen player ID, or 0 if none
 local function pickRandomCandidate(candidates)
 	local pool = {}
 	for i = 1, #candidates do
@@ -71,6 +88,9 @@ local function pickRandomCandidate(candidates)
 	return pool[1]
 end
 
+--- @param ctx table The tick context with cache
+--- @param vm table The match view model
+--- @return number The chosen spectate target player ID, or 0
 local function chooseTarget(ctx, vm)
 	if not vm or not vm.ready or not vm.me then return 0 end
 	if not vm.teamOf or not vm.outOf then return 0 end
@@ -113,15 +133,24 @@ local function chooseTarget(ctx, vm)
 	return target
 end
 
+--- @param vm table|nil The match view model
+--- @return boolean True if the local player is currently spectating
 local function isSpectating(vm)
 	if not vm or not vm.ready or not vm.me then return false end
 	if vm.phase == HS.const.PHASE_SETUP then return false end
 	return vm.me.spectating == true
 end
 
+--- @summary Initialize the spectate controller.
+--- @return nil
 function S.init()
 end
 
+--- @summary Update spectate target selection each frame.
+--- @param _dt number Delta time since last tick
+--- @param ctx table The tick context with cache
+--- @param vm table|nil The match view model
+--- @return nil
 function S.tick(_dt, ctx, vm)
 	if not ctx or not ctx.cache then return end
 
@@ -137,6 +166,10 @@ function S.tick(_dt, ctx, vm)
 	chooseTarget(ctx, vm)
 end
 
+--- @summary Apply the spectate camera following the target player.
+--- @param ctx table The tick context with cache
+--- @param vm table|nil The match view model
+--- @return boolean True if the camera was successfully applied
 function S.applyCamera(ctx, vm)
 	if not isSpectating(vm) then return false end
 	if not ctx or not ctx.cache then return false end
@@ -185,6 +218,10 @@ function S.applyCamera(ctx, vm)
 	return HS.engine.setCameraTransform(tr)
 end
 
+--- @summary Draw the spectate HUD overlay with target player info.
+--- @param ctx table The draw context with cache
+--- @param vm table|nil The match view model
+--- @return nil
 function S.draw(ctx, vm)
 	if not isSpectating(vm) then return end
 	if not ctx or not ctx.cache then return end

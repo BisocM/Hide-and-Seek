@@ -61,6 +61,8 @@ T.alpha = T.alpha or {
 	glassOutline = 0.08,
 }
 
+--- @summary Export all theme constants to global variables for UI rendering.
+--- @return nil
 function T.applyGlobals()
 	FONT_BOLD = T.font.bold
 	FONT_MEDIUM = T.font.medium

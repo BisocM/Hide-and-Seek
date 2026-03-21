@@ -14,6 +14,9 @@ A._defs = A._defs or {}
 A._order = A._order or {}
 A._list = nil
 
+--- @param list table The list to search through
+--- @param v any The value to find
+--- @return number|nil The 1-based index of the value, or nil if not found
 local function indexOf(list, v)
 	for i = 1, #list do
 		if list[i] == v then return i end
@@ -21,6 +24,9 @@ local function indexOf(list, v)
 	return nil
 end
 
+--- @summary Register an ability definition.
+--- @param def table The ability definition table containing at least an id field
+--- @return boolean True if registration succeeded, false otherwise
 function A.register(def)
 	if type(def) ~= "table" then return false end
 	local id = tostring(def.id or "")
@@ -43,10 +49,15 @@ if type(A._pendingDefs) == "table" then
 	end
 end
 
+--- @summary Look up an ability definition by its id.
+--- @param id string The ability identifier
+--- @return table|nil The ability definition, or nil if not found
 function A.def(id)
 	return A._defs[tostring(id or "")]
 end
 
+--- @summary Return the sorted list of all registered ability definitions.
+--- @return table Array of ability definition tables sorted by slot then registration order
 function A.list()
 	if A._list then return A._list end
 
@@ -72,12 +83,20 @@ function A.list()
 	return out
 end
 
+--- @summary Compute seconds remaining on an ability cooldown.
+--- @param now number The current timestamp
+--- @param readyAt number The timestamp when the ability becomes ready
+--- @return number Seconds of cooldown remaining, minimum 0
 function A.cooldownLeft(now, readyAt)
 	now = tonumber(now) or 0
 	readyAt = tonumber(readyAt) or 0
 	return math.max(0, readyAt - now)
 end
 
+--- @summary Check whether an ability is currently in its armed window.
+--- @param now number The current timestamp
+--- @param armedUntil number The timestamp when the armed window expires
+--- @return boolean True if the ability is currently armed
 function A.isArmed(now, armedUntil)
 	now = tonumber(now) or 0
 	armedUntil = tonumber(armedUntil) or 0

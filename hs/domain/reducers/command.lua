@@ -8,28 +8,41 @@ local M = HS.domain.model
 local I = HS.domain.reducers.internal
 local E = HS.domain.events
 
+--- @param dst table The destination array to append to
+--- @param src table|nil The source array to append from
+--- @return nil
 local function appendAll(dst, src)
 	if HS.util and HS.util.table and HS.util.table.appendAll then
 		HS.util.table.appendAll(dst, src)
 		return
 	end
-	for i = 1, #(src or {}) do
-		dst[#dst + 1] = src[i]
+	if type(src) == "table" then
+		for i = 1, #src do
+			dst[#dst + 1] = src[i]
+		end
 	end
 end
 
+--- @param ctx table|nil The reducer context containing abilityDefs
+--- @param abilityId string The ability identifier to look up
+--- @return table|nil The ability definition table, or nil if not found
 local function abilityConfig(ctx, abilityId)
 	ctx = type(ctx) == "table" and ctx or {}
 	local defs = type(ctx.abilityDefs) == "table" and ctx.abilityDefs or {}
 	return defs[tostring(abilityId or "")]
 end
 
+--- @param ctx table|nil The reducer context containing playerNames
+--- @param pid number The player ID to look up
+--- @return string The player display name, or empty string if not found
 local function resolveName(ctx, pid)
 	local names = ctx and ctx.playerNames
 	if type(names) ~= "table" then return "" end
 	return tostring(names[tonumber(pid) or 0] or "")
 end
 
+--- @param reason string|nil The mimic failure reason code
+--- @return string The toast localization key
 local function mimicToastKey(reason)
 	if HS.contracts and HS.contracts.abilityErrors and HS.contracts.abilityErrors.mimicToastKey then
 		return HS.contracts.abilityErrors.mimicToastKey(reason)
@@ -37,6 +50,12 @@ local function mimicToastKey(reason)
 	return "hs.toast.mimicUnavailable"
 end
 
+--- @param st table The current game state (mutated in place)
+--- @param seekerId number The seeker player ID performing the tag
+--- @param hiderId number The hider player ID being tagged
+--- @param reason string The tag reason (e.g. "tag")
+--- @param ctx table|nil The reducer context with player names
+--- @return table An array of resulting events
 local function applyTagOutcome(st, seekerId, hiderId, reason, ctx)
 	local events = {}
 	local hp = st.players[hiderId]
@@ -75,6 +94,10 @@ local function applyTagOutcome(st, seekerId, hiderId, reason, ctx)
 	return events
 end
 
+--- @param st table The current game state (mutated in place)
+--- @param env table The command envelope with playerId and ability payload
+--- @param ctx table|nil The reducer context with now timestamp and abilityDefs
+--- @return table An array of resulting events
 local function handleAbility(st, env, ctx)
 	local events = {}
 	local payload = type(env.payload) == "table" and env.payload or {}
@@ -195,6 +218,12 @@ local function handleAbility(st, env, ctx)
 	return events
 end
 
+--- @summary Apply a command envelope to the game state, producing a new state and events.
+--- @param state table The current game state
+--- @param envelope table The validated command envelope
+--- @param ctx table|nil The reducer context with now timestamp, abilityDefs, and playerNames
+--- @return table The new game state after applying the command
+--- @return table An array of events produced by the command
 function C.reduce(state, envelope, ctx)
 	local st = M.clone(state or {})
 	local events = {}
@@ -242,9 +271,14 @@ function C.reduce(state, envelope, ctx)
 		if setupState == "countdown" or setupState == "locked" then
 			return st, events
 		end
-		local incoming = type(payload.settings) == "table" and payload.settings or payload
+		local incoming = type(payload.settings) == "table" and payload.settings or {}
 		if type(incoming) == "table" then
-			st.settings = M.clone(incoming)
+			local normalize = HS.settings and HS.settings.normalize
+			if normalize then
+				st.settings = normalize(incoming, st.settings)
+			else
+				st.settings = M.clone(incoming)
+			end
 		end
 
 		if #M.sortedPlayerIds(st) < 2 then

@@ -4,6 +4,11 @@ HS.util.math = HS.util.math or {}
 
 local M = HS.util.math
 
+--- @summary Clamp a number between a minimum and maximum value.
+--- @param x number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 function M.clamp(x, a, b)
 	x = tonumber(x) or 0
 	a = tonumber(a) or 0
@@ -13,6 +18,4 @@ function M.clamp(x, a, b)
 	return x
 end
 
-if HS.util.clamp == nil then
-	HS.util.clamp = M.clamp
-end
+HS.util.clamp = M.clamp

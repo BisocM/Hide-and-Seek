@@ -7,6 +7,10 @@ local T = HS.infra.targeting
 local TAG_AIM_OFFSET = Vec(0, 1.2, 0)
 local TAG_AIM_DOT_MIN = 0.97
 
+--- @param state table The current game state
+--- @param seekerId number The seeker player ID
+--- @param targetId number The potential target player ID
+--- @return boolean True if the target is an eligible hider
 local function isEligibleTarget(state, seekerId, targetId)
 	if targetId == 0 or targetId == seekerId then return false end
 	if not HS.infra.players.isValid(targetId) then return false end
@@ -17,12 +21,18 @@ local function isEligibleTarget(state, seekerId, targetId)
 	return true
 end
 
+--- @param playerId number The player ID to get aim position for
+--- @return table The aim target position vector offset from player
 local function aimPos(playerId)
+	if not HS.infra.players.isValid(playerId) then return Vec(0, 0, 0) end
 	local tr = GetPlayerTransform(playerId)
 	return VecAdd(tr.pos, TAG_AIM_OFFSET)
 end
 
+--- @param playerId number The player ID whose crosshair to check
+--- @return number The player ID of the body under crosshair or 0
 local function pickUnderCrosshair(playerId)
+	if not HS.infra.players.isValid(playerId) then return 0 end
 	local body = GetPlayerPickBody(playerId)
 	if body ~= 0 then
 		local target = GetBodyPlayer(body)
@@ -43,7 +53,11 @@ local function pickUnderCrosshair(playerId)
 	return 0
 end
 
+--- @param camPos table The camera position vector
+--- @param targetId number The target player ID to check visibility of
+--- @return boolean True if line of sight exists to the target
 local function hasLineOfSight(camPos, targetId)
+	if not HS.infra.players.isValid(targetId) then return false end
 	local targetPos = aimPos(targetId)
 	local to = VecSub(targetPos, camPos)
 	local dist = VecLength(to)
@@ -65,8 +79,15 @@ local function hasLineOfSight(camPos, targetId)
 	return (tonumber(hitDist) or 0) >= dist - 0.35
 end
 
+--- @param state table The current game state
+--- @param seekerId number The seeker player ID
+--- @param targetId number The target player ID
+--- @param range number The maximum tag distance
+--- @return boolean True if the target is in range, aimed at, and visible
 local function inRangeAndAim(state, seekerId, targetId, range)
 	if not isEligibleTarget(state, seekerId, targetId) then return false end
+	if not HS.infra.players.isValid(seekerId) then return false end
+	if not HS.infra.players.isValid(targetId) then return false end
 
 	local cam = GetPlayerCameraTransform(seekerId)
 	local camPos = (type(cam) == "table" and cam.pos) or GetPlayerTransform(seekerId).pos
@@ -90,6 +111,11 @@ local function inRangeAndAim(state, seekerId, targetId, range)
 	return true
 end
 
+--- @summary Find the best tagging target for a seeker within range and aim cone.
+--- @param state table The current game state
+--- @param seekerId number The seeker player ID
+--- @param range number|nil The maximum tag distance (defaults to 4.0)
+--- @return number The best target player ID or 0 if none found
 function T.findTagTarget(state, seekerId, range)
 	seekerId = tonumber(seekerId) or 0
 	if seekerId <= 0 then return 0 end

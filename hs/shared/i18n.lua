@@ -293,6 +293,7 @@ I.strings = I.strings or {
 	},
 }
 
+--- @return string The resolved language code
 local function detectLanguage()
 	if I.language and I.language ~= "" then
 		return I.language
@@ -306,6 +307,9 @@ local function detectLanguage()
 	return I.defaultLanguage
 end
 
+--- @param s string The template string with {key} placeholders
+--- @param params table|nil Key-value pairs to substitute into the template
+--- @return string The formatted string with placeholders replaced
 local function formatParams(s, params)
 	if type(s) ~= "string" then
 		return tostring(s)
@@ -320,14 +324,10 @@ local function formatParams(s, params)
 	end))
 end
 
-function I.setLanguage(lang)
-	if lang == nil or lang == "" then
-		I.language = nil
-		return
-	end
-	I.language = tostring(lang)
-end
-
+--- @summary Translate a key into the current language, with optional parameter substitution.
+--- @param key string The i18n string key
+--- @param params table|nil Optional parameters for placeholder substitution
+--- @return string The translated and formatted string
 function I.t(key, params)
 	local lang = detectLanguage()
 	local dict = I.strings[lang] or I.strings[I.defaultLanguage] or {}

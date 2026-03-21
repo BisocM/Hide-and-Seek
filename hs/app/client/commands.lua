@@ -6,12 +6,16 @@ local C = HS.app.commands
 
 C._seq = C._seq or 0
 
+--- @param msg string The warning message to log
+--- @param data table|nil Optional structured data for the log entry
+--- @return nil
 local function logWarn(msg, data)
 	if HS.log and HS.log.warn then
 		HS.log.warn(msg, data)
 	end
 end
 
+--- @return number The current timestamp in seconds
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -19,10 +23,17 @@ local function now()
 	return (HS.engine and HS.engine.now and HS.engine.now()) or 0
 end
 
+--- @return number The local player's ID or 0 if unavailable
 local function localPlayerId()
 	return (HS.engine and HS.engine.localPlayerId and HS.engine.localPlayerId()) or 0
 end
 
+--- @param commandType string The command type identifier
+--- @param playerId number The player ID for the envelope
+--- @param payload table|nil The command payload data
+--- @param clientTime number|nil The client timestamp, defaults to now()
+--- @return table|nil envelope The validated command envelope, or nil on failure
+--- @return string|nil err Error message if envelope creation failed
 local function buildEnvelope(commandType, playerId, payload, clientTime)
 	local validate = HS.contracts and HS.contracts.validate
 	local T = HS.contracts and HS.contracts.commandTypes
@@ -55,6 +66,9 @@ local function buildEnvelope(commandType, playerId, payload, clientTime)
 	return normalized, nil
 end
 
+--- @param playerId number The player ID sending the envelope
+--- @param env table The validated command envelope to send
+--- @return boolean True if the server call succeeded
 local function sendEnvelope(playerId, env)
 	if not (HS.engine and HS.engine.serverCall) then
 		return false
@@ -62,6 +76,12 @@ local function sendEnvelope(playerId, env)
 	return HS.engine.serverCall("server.hs_command", playerId, env) == true
 end
 
+--- @summary Send a command envelope to the server.
+--- @param commandType string The command type identifier
+--- @param payload table|nil The command payload data
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp, defaults to now()
+--- @return boolean True if the command was sent successfully
 function C.send(commandType, payload, playerId, clientTime)
 	local pid = tonumber(playerId)
 	if pid == nil or pid <= 0 then
@@ -80,16 +100,32 @@ function C.send(commandType, payload, playerId, clientTime)
 	return sendEnvelope(pid, env)
 end
 
+--- @summary Send a start_match command to begin a new match.
+--- @param payload table|nil Match settings to include in the command
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
 function C.startMatch(payload, playerId, clientTime)
 	local T = HS.contracts and HS.contracts.commandTypes
 	return C.send(T and T.START_MATCH or "start_match", { settings = payload or {} }, playerId, clientTime)
 end
 
+--- @summary Send a request_tag command to attempt tagging another player.
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
 function C.requestTag(playerId, clientTime)
 	local T = HS.contracts and HS.contracts.commandTypes
 	return C.send(T and T.REQUEST_TAG or "request_tag", {}, playerId, clientTime)
 end
 
+--- @summary Send an ability command for the specified ability and event.
+--- @param abilityId string The ability identifier
+--- @param event string The ability event type (e.g. "use")
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @param extraPayload table|nil Additional payload fields to merge
+--- @return boolean True if the command was sent successfully
 function C.ability(abilityId, event, playerId, clientTime, extraPayload)
 	local T = HS.contracts and HS.contracts.commandTypes
 	local payload = {
@@ -107,6 +143,12 @@ function C.ability(abilityId, event, playerId, clientTime, extraPayload)
 	return C.send(T and T.ABILITY or "ability", payload, playerId, clientTime)
 end
 
+--- @summary Send a time_sync command for client-server clock synchronization.
+--- @param seq number The sync sequence number
+--- @param clientSentAt number The client timestamp when the sync was initiated
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp for the envelope
+--- @return boolean True if the command was sent successfully
 function C.timeSync(seq, clientSentAt, playerId, clientTime)
 	local T = HS.contracts and HS.contracts.commandTypes
 	return C.send(T and T.TIME_SYNC or "time_sync", {
@@ -115,6 +157,11 @@ function C.timeSync(seq, clientSentAt, playerId, clientTime)
 	}, playerId, clientTime)
 end
 
+--- @summary Send an update_loadout command to change the match loadout.
+--- @param loadout table The loadout configuration to apply
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
 function C.updateLoadout(loadout, playerId, clientTime)
 	local T = HS.contracts and HS.contracts.commandTypes
 	local ok = C.send(T and T.UPDATE_LOADOUT or "update_loadout", {
@@ -129,6 +176,11 @@ function C.updateLoadout(loadout, playerId, clientTime)
 	return ok
 end
 
+--- @summary Send a team_join command to join or leave a team.
+--- @param teamId number The team ID to join (0 to leave current team)
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
 function C.teamJoin(teamId, playerId, clientTime)
 	local T = HS.contracts and HS.contracts.commandTypes
 	return C.send(T and T.TEAM_JOIN or "team_join", {

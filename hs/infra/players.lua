@@ -4,6 +4,8 @@ HS.infra.players = HS.infra.players or {}
 
 local P = HS.infra.players
 
+--- @summary Get a sorted array of all connected player IDs.
+--- @return table Sorted array of player IDs
 function P.listSorted()
 	local ids = {}
 	if HS.engine and HS.engine.playersSorted then
@@ -21,6 +23,9 @@ function P.listSorted()
 	return ids
 end
 
+--- @summary Check whether a player ID is valid and connected.
+--- @param playerId number The player ID to check
+--- @return boolean True if the player is valid
 function P.isValid(playerId)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then return false end
@@ -33,6 +38,9 @@ function P.isValid(playerId)
 	return false
 end
 
+--- @summary Check whether a player is the host.
+--- @param playerId number The player ID to check
+--- @return boolean True if the player is the host
 function P.isHost(playerId)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then return false end
@@ -42,6 +50,9 @@ function P.isHost(playerId)
 	return false
 end
 
+--- @summary Get the display name for a player.
+--- @param playerId number The player ID to query
+--- @return string The player name or a fallback identifier
 function P.name(playerId)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then return "Unknown" end

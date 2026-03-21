@@ -10,13 +10,21 @@ T.ABILITY = "ability"
 T.TIME_SYNC = "time_sync"
 T.UPDATE_LOADOUT = "update_loadout"
 T.TEAM_JOIN = "team_join"
+T.ROSTER_SYNC = "__roster_sync"
 
+local _known = {
+	[T.START_MATCH] = true,
+	[T.REQUEST_TAG] = true,
+	[T.ABILITY] = true,
+	[T.TIME_SYNC] = true,
+	[T.UPDATE_LOADOUT] = true,
+	[T.TEAM_JOIN] = true,
+	[T.ROSTER_SYNC] = true,
+}
+
+--- @summary Check whether a value is a recognized command type.
+--- @param v string|nil The command type string to check
+--- @return boolean True if the value matches a known command type
 function T.isKnown(v)
-	v = tostring(v or "")
-	return v == T.START_MATCH
-		or v == T.REQUEST_TAG
-		or v == T.ABILITY
-		or v == T.TIME_SYNC
-		or v == T.UPDATE_LOADOUT
-		or v == T.TEAM_JOIN
+	return _known[tostring(v or "")] == true
 end

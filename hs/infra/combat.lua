@@ -11,6 +11,7 @@ C._lastHurts = C._lastHurts or {}
 
 local RECENT_DAMAGE_TTL = 2.5
 
+--- @return number The current game time in seconds
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -24,6 +25,8 @@ local function now()
 	return 0
 end
 
+--- @summary Reset all combat tracking state.
+--- @return nil
 function C.reset()
 	C._lastAlive = {}
 	C._recentDamageByVictim = {}
@@ -31,12 +34,21 @@ function C.reset()
 	C._lastHurts = {}
 end
 
+--- @summary Suppress death detection for a duration.
+--- @param seconds number Duration in seconds to suppress
+--- @param nowOverride number|nil Optional current time override
+--- @return nil
 function C.suppress(seconds, nowOverride)
 	local n = tonumber(nowOverride) or now()
 	local untilAt = n + math.max(0, tonumber(seconds) or 0)
 	C._suppressDeathsUntil = math.max(tonumber(C._suppressDeathsUntil) or 0, untilAt)
 end
 
+--- @param tbl table The output array to append to
+--- @param victimId number The victim player ID
+--- @param attackerId number The attacker player ID
+--- @param cause string The cause of death
+--- @return nil
 local function append(tbl, victimId, attackerId, cause)
 	tbl[#tbl + 1] = {
 		victimId = tonumber(victimId) or 0,
@@ -45,6 +57,10 @@ local function append(tbl, victimId, attackerId, cause)
 	}
 end
 
+--- @param handleToPlayer table Map of handle IDs to player IDs
+--- @param bodyId number The body handle to map
+--- @param playerId number The owning player ID
+--- @return nil
 local function mapBodyOwner(handleToPlayer, bodyId, playerId)
 	bodyId = tonumber(bodyId) or 0
 	playerId = tonumber(playerId) or 0
@@ -62,6 +78,8 @@ local function mapBodyOwner(handleToPlayer, bodyId, playerId)
 	end
 end
 
+--- @param state table The current game state
+--- @return table Map of body/shape handles to owning player IDs
 local function buildAttackerHandleMap(state)
 	local handleToPlayer = {}
 	local ids = HS.domain.model.sortedPlayerIds(state)
@@ -79,14 +97,7 @@ local function buildAttackerHandleMap(state)
 				end
 			end
 
-			if type(GetToolBody) == "function" then
-				local ok, toolBody = pcall(GetToolBody, pid)
-				if ok then
-					mapBodyOwner(handleToPlayer, toolBody, pid)
-				end
-			end
-
-			if type(GetPlayerVehicle) == "function" then
+				if type(GetPlayerVehicle) == "function" then
 				local okVeh, veh = pcall(GetPlayerVehicle, pid)
 				veh = okVeh and (tonumber(veh) or 0) or 0
 				if veh > 0 then
@@ -106,6 +117,9 @@ local function buildAttackerHandleMap(state)
 	return handleToPlayer
 end
 
+--- @param attacker number The attacker handle or player ID
+--- @param handleToPlayer table Map of handles to player IDs
+--- @return number The resolved attacker player ID or 0
 local function resolveAttackerPlayer(attacker, handleToPlayer)
 	local id = tonumber(attacker) or 0
 	if id <= 0 then return 0 end
@@ -148,6 +162,9 @@ local function resolveAttackerPlayer(attacker, handleToPlayer)
 	return 0
 end
 
+--- @param victimId number The victim player ID
+--- @param nowT number The current time
+--- @return number The recent attacker player ID or 0
 local function sampleRecentAttacker(victimId, nowT)
 	local rec = C._recentDamageByVictim[tonumber(victimId) or 0]
 	if type(rec) ~= "table" then return 0 end
@@ -159,6 +176,9 @@ local function sampleRecentAttacker(victimId, nowT)
 	return attacker
 end
 
+--- @param state table The current game state
+--- @param nowT number The current time
+--- @return nil
 local function pruneRecentDamage(state, nowT)
 	for victimId, rec in pairs(C._recentDamageByVictim) do
 		local vid = tonumber(victimId) or 0
@@ -169,6 +189,11 @@ local function pruneRecentDamage(state, nowT)
 	end
 end
 
+--- @param state table The current game state
+--- @param handleToPlayer table Map of handles to player IDs
+--- @param nowT number The current time
+--- @param hurtsOut table Output array for hurt event records
+--- @return table Map of victim IDs to attacker IDs from hurt events
 local function pullHurtAttribution(state, handleToPlayer, nowT, hurtsOut)
 	local attackerByVictim = {}
 	if type(GetEventCount) ~= "function" or type(GetEvent) ~= "function" then
@@ -207,6 +232,12 @@ local function pullHurtAttribution(state, handleToPlayer, nowT, hurtsOut)
 	return attackerByVictim
 end
 
+--- @param state table The current game state
+--- @param out table Output array for death records
+--- @param handleToPlayer table Map of handles to player IDs
+--- @param hurtAttackerByVictim table Map of victim IDs to attacker IDs
+--- @param nowT number The current time
+--- @return boolean True if any engine death events were found
 local function pullEngineDeathEvents(state, out, handleToPlayer, hurtAttackerByVictim, nowT)
 	if type(GetEventCount) ~= "function" or type(GetEvent) ~= "function" then
 		return false
@@ -232,6 +263,10 @@ local function pullEngineDeathEvents(state, out, handleToPlayer, hurtAttackerByV
 	return count > 0
 end
 
+--- @param state table The current game state
+--- @param out table Output array for death records
+--- @param nowT number The current time
+--- @return nil
 local function pullHealthTransitions(state, out, nowT)
 	for _, pid in ipairs(HS.domain.model.sortedPlayerIds(state)) do
 		if HS.infra.players.isValid(pid) then
@@ -260,6 +295,9 @@ local function pullHealthTransitions(state, out, nowT)
 	end
 end
 
+--- @summary Poll for player deaths this frame and return attributed death records.
+--- @param state table The current game state
+--- @return table Array of death records with victimId, attackerId, and cause
 function C.pollDeaths(state)
 	local out = {}
 	C._lastHurts = {}
@@ -290,6 +328,8 @@ function C.pollDeaths(state)
 	return out
 end
 
+--- @summary Poll for player hurt events collected during the last pollDeaths call.
+--- @return table Array of hurt records with victimId, attackerId, before, and after
 function C.pollHurts()
 	local out = C._lastHurts or {}
 	C._lastHurts = {}

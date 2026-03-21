@@ -4,6 +4,9 @@ HS.infra.spatial = HS.infra.spatial or {}
 
 local S = HS.infra.spatial
 
+--- @param v any The value to convert to a number
+--- @param fallback any The fallback value if v is not a number
+--- @return number The numeric value or fallback
 local function optNumber(v, fallback)
 	local n = tonumber(v)
 	if n == nil then
@@ -12,6 +15,9 @@ local function optNumber(v, fallback)
 	return n
 end
 
+--- @param opts table|nil The query options to copy
+--- @param rejectBodyId number The body ID to reject in queries
+--- @return table A copy of opts with rejectBodyId set
 local function copyQueryOpts(opts, rejectBodyId)
 	local out = {}
 	if type(opts) == "table" then
@@ -23,6 +29,8 @@ local function copyQueryOpts(opts, rejectBodyId)
 	return out
 end
 
+--- @param opts table|nil Query options with requirePhysical and rejectBodyId fields
+--- @return nil
 local function withPhysicalQuery(opts)
 	if type(QueryRequire) == "function" then
 		local requirePhysical = true
@@ -41,6 +49,9 @@ local function withPhysicalQuery(opts)
 	end
 end
 
+--- @param a table First position vector
+--- @param b table Second position vector
+--- @return number The horizontal (XZ plane) distance between a and b
 local function horizontalDist(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return 0
@@ -50,6 +61,10 @@ local function horizontalDist(a, b)
 	return math.sqrt(dx * dx + dz * dz)
 end
 
+--- @summary Compute the 3D Euclidean distance between two position vectors.
+--- @param a table First position vector
+--- @param b table Second position vector
+--- @return number The distance between a and b
 function S.vecDist(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return 0
@@ -66,6 +81,9 @@ function S.vecDist(a, b)
 	return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
+--- @summary Check whether a world position is submerged in water.
+--- @param pos table The position vector to test
+--- @return boolean True if the point is in water
 function S.isPointInWater(pos)
 	if type(IsPointInWater) ~= "function" then
 		return false
@@ -74,6 +92,12 @@ function S.isPointInWater(pos)
 	return ok and inWater == true
 end
 
+--- @summary Test whether a point lies within an axis-aligned bounding box.
+--- @param pos table The position vector to test
+--- @param minPos table The minimum corner of the AABB
+--- @param maxPos table The maximum corner of the AABB
+--- @param padding number|nil Extra padding to expand the AABB
+--- @return boolean True if the point is inside the padded AABB
 function S.pointInAabb(pos, minPos, maxPos, padding)
 	if type(pos) ~= "table" or type(minPos) ~= "table" or type(maxPos) ~= "table" then
 		return false
@@ -91,6 +115,12 @@ function S.pointInAabb(pos, minPos, maxPos, padding)
 	return x >= mnx and x <= mxx and y >= mny and y <= mxy and z >= mnz and z <= mxz
 end
 
+--- @summary Push a point outside an AABB along the horizontal direction from center.
+--- @param pos table The position vector to push
+--- @param minPos table The minimum corner of the AABB
+--- @param maxPos table The maximum corner of the AABB
+--- @param padding number|nil Extra padding around the AABB
+--- @return table The original or pushed position vector
 function S.pushPointOutsideAabb(pos, minPos, maxPos, padding)
 	if not S.pointInAabb(pos, minPos, maxPos, padding) then
 		return pos
@@ -118,6 +148,10 @@ function S.pushPointOutsideAabb(pos, minPos, maxPos, padding)
 	return Vec(cx + dx * ex, y, cz + dz * ez)
 end
 
+--- @summary Check whether a position has overhead cover by raycasting upward.
+--- @param pos table The position vector to test
+--- @param opts table|nil Options with coverProbeStart, coverProbeHeight, rejectBodyId
+--- @return boolean True if overhead cover is detected
 function S.hasOverheadCover(pos, opts)
 	if type(pos) ~= "table" then
 		return false
@@ -136,6 +170,11 @@ function S.hasOverheadCover(pos, opts)
 	return (tonumber(dist) or probeHeight) < (probeHeight - 0.05)
 end
 
+--- @summary Check whether there is an unobstructed line of sight between two positions.
+--- @param fromPos table The starting position vector
+--- @param toPos table The ending position vector
+--- @param opts table|nil Options with pathStartYOffset, pathEndYOffset, rejectBodyId
+--- @return boolean True if line of sight exists
 function S.hasLineOfSight(fromPos, toPos, opts)
 	if type(fromPos) ~= "table" or type(toPos) ~= "table" then
 		return true
@@ -162,6 +201,11 @@ function S.hasLineOfSight(fromPos, toPos, opts)
 	return d >= (dist - 0.05)
 end
 
+--- @summary Query whether any physical body occupies the given AABB.
+--- @param minPos table The minimum corner of the AABB
+--- @param maxPos table The maximum corner of the AABB
+--- @param opts table|nil Query options with requirePhysical and rejectBodyId
+--- @return boolean True if the AABB is blocked by a physical body
 function S.queryBlockedAabb(minPos, maxPos, opts)
 	if type(QueryAabb) ~= "function" then
 		return false
@@ -183,6 +227,10 @@ function S.queryBlockedAabb(minPos, maxPos, opts)
 	return false
 end
 
+--- @summary Raycast downward to find the ground position below a point.
+--- @param pos table The position vector to cast from
+--- @param opts table|nil Options with castHeight, castDistance, groundOffset, rejectBodyId
+--- @return table|nil The ground position or nil if no ground found
 function S.resolveGroundPoint(pos, opts)
 	if type(pos) ~= "table" then
 		return nil
@@ -203,6 +251,10 @@ function S.resolveGroundPoint(pos, opts)
 	return Vec(start[1], start[2] - d + groundOffset, start[3])
 end
 
+--- @summary Check whether there is enough vertical clearance above a position for a player.
+--- @param pos table The position vector to test
+--- @param opts table|nil Options with headClearance, rejectBodyId
+--- @return boolean True if sufficient clearance exists
 function S.hasHeadClearance(pos, opts)
 	if type(pos) ~= "table" then
 		return false
@@ -223,6 +275,10 @@ function S.hasHeadClearance(pos, opts)
 	return (tonumber(dist) or 0) >= math.max(0, clearance - 0.05)
 end
 
+--- @summary Check whether a position has enough unblocked space for a player's body.
+--- @param pos table The position vector to test
+--- @param opts table|nil Options with footHalfExtents, rejectBodyId
+--- @return boolean True if footroom is clear
 function S.hasFootroom(pos, opts)
 	if type(pos) ~= "table" then
 		return false
@@ -237,6 +293,11 @@ function S.hasFootroom(pos, opts)
 	return not S.queryBlockedAabb(minPos, maxPos, opts)
 end
 
+--- @summary Find a safe exit transform near a body for player placement.
+--- @param bodyId number The body handle to search around
+--- @param fallbackTr table The fallback transform if no safe spot found
+--- @param opts table|nil Extensive options controlling search rings, scoring, and constraints
+--- @return table A Transform at a safe exit location
 function S.findSafeExitTransformAroundBody(bodyId, fallbackTr, opts)
 	local fallback = type(fallbackTr) == "table" and fallbackTr or Transform(Vec(0, 2, 0))
 	local fallbackRot = fallback.rot or Quat()

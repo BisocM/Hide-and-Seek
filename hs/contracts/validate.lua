@@ -4,24 +4,35 @@ HS.contracts.validate = HS.contracts.validate or {}
 
 local V = HS.contracts.validate
 
+--- @param v any The value to check
+--- @return boolean True if v is a non-empty string
 local function isNonEmptyString(v)
 	return type(v) == "string" and v ~= ""
 end
 
+--- @param v any The value to check
+--- @return boolean True if v is a table
 local function isTable(v)
 	return type(v) == "table"
 end
 
+--- @param v any The value to check
+--- @return boolean True if v is a number greater than zero
 local function isPositiveNumber(v)
 	local n = tonumber(v)
 	return n ~= nil and n > 0
 end
 
+--- @param v any The value to check
+--- @return boolean True if v is a number greater than or equal to zero
 local function isNonNegativeNumber(v)
 	local n = tonumber(v)
 	return n ~= nil and n >= 0
 end
 
+--- @param t any The value to check (should be a table)
+--- @param key string The key whose value must be a table
+--- @return boolean True if t is a table and t[key] is also a table
 local function requireTableKey(t, key)
 	if type(t) ~= "table" then
 		return false
@@ -29,6 +40,10 @@ local function requireTableKey(t, key)
 	return type(t[key]) == "table"
 end
 
+--- @summary Validate and normalize a raw command envelope, checking required fields and type-specific payload rules.
+--- @param input table The raw command envelope table to validate
+--- @return table|nil The validated command envelope, or nil on failure
+--- @return string|nil An error message describing the validation failure
 function V.commandEnvelope(input)
 	local schemas = HS.contracts and HS.contracts.schemas
 	local types = HS.contracts and HS.contracts.commandTypes
@@ -75,6 +90,10 @@ function V.commandEnvelope(input)
 	return env, nil
 end
 
+--- @summary Validate and normalize a raw event envelope, checking required fields and type-specific payload rules.
+--- @param input table The raw event envelope table to validate
+--- @return table|nil The validated event envelope, or nil on failure
+--- @return string|nil An error message describing the validation failure
 function V.eventEnvelope(input)
 	local schemas = HS.contracts and HS.contracts.schemas
 	local types = HS.contracts and HS.contracts.eventTypes
@@ -122,6 +141,10 @@ function V.eventEnvelope(input)
 	return env, nil
 end
 
+--- @summary Validate a snapshot table for structural completeness and required field types.
+--- @param snapshot table The snapshot table to validate
+--- @return boolean True if the snapshot is structurally valid
+--- @return string|nil An error message if validation fails
 function V.snapshot(snapshot)
 	if type(snapshot) ~= "table" then
 		return false, "snapshot must be a table"

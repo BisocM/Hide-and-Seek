@@ -8,7 +8,14 @@ if HS.ui and HS.ui.theme and HS.ui.theme.applyGlobals then
 end
 
 
---- Measure how much of a text string fits within given constraints (client).
+--- @summary Measure how much of a text string fits within given constraints.
+--- @param text string The text to measure
+--- @param font string The font identifier
+--- @param fontSize number The font size in pixels
+--- @param maxWidth number Maximum width in pixels
+--- @param maxLines number|nil Maximum number of lines allowed
+--- @return boolean fits True if the full text fits within constraints
+--- @return string displayedText The text to display, truncated with ellipsis if needed
 function uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
 	UiPush()
 	UiFont(font, fontSize)
@@ -16,6 +23,8 @@ function uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
 		UiWordWrap(maxWidth)
 	end
 
+	--- @param str string The text string to measure
+	--- @return boolean True if the string fits within width and line constraints
 	local function Fits(str)
 		local sizeX, sizeY, posX, posY = UiGetTextSize(str)
 		if maxLines and maxLines > 1 then
@@ -50,7 +59,13 @@ function uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
 	return fits, displayedText
 end
 
---- Draw constrained text with error highlighting for overflow debugging (client).
+--- @summary Draw constrained text with error highlighting for overflow debugging.
+--- @param text string The text to draw
+--- @param font string The font identifier
+--- @param fontSize number The font size in pixels
+--- @param maxWidth number Maximum width in pixels
+--- @param maxLines number|nil Maximum number of lines allowed
+--- @return nil
 function uiDrawTextConstrained(text, font, fontSize, maxWidth, maxLines)
 
 	local fits, displayedText = uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
@@ -69,7 +84,13 @@ function uiDrawTextConstrained(text, font, fontSize, maxWidth, maxLines)
 	UiPop()
 end
 
---- Draw constrained text that always uses ellipsis when truncated (client).
+--- @summary Draw constrained text that always uses ellipsis when truncated.
+--- @param text string The text to draw
+--- @param font string The font identifier
+--- @param fontSize number The font size in pixels
+--- @param maxWidth number Maximum width in pixels
+--- @param maxLines number|nil Maximum number of lines allowed
+--- @return nil
 function uiDrawTextEllipsis(text, font, fontSize, maxWidth, maxLines)
 
 	local fits, displayedText = uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
@@ -83,7 +104,9 @@ function uiDrawTextEllipsis(text, font, fontSize, maxWidth, maxLines)
 	UiPop()
 end
 
---- Retrieve the preview image path for a player's character (client).
+--- @summary Retrieve the preview image path for a player's character.
+--- @param playerId number The player ID to get the image for
+--- @return string The image path for the player's character preview
 function uiGetPlayerImage(playerId)
     local characterId = GetPlayerCharacter(playerId)
     local imagePath = GetString("characters."..characterId..".preview")
@@ -93,7 +116,14 @@ function uiGetPlayerImage(playerId)
     return imagePath
 end
 
---- Draw a player's preview image with optional rounded outline (client).
+--- @summary Draw a player's preview image with optional rounded outline.
+--- @param playerId number The player ID whose image to draw
+--- @param width number Image width in pixels
+--- @param height number Image height in pixels
+--- @param roundingRadius number Corner rounding radius
+--- @param outlineColor table|nil RGBA color table for the outline
+--- @param outlineThickness number|nil Outline stroke thickness
+--- @return nil
 function uiDrawPlayerImage(playerId, width, height, roundingRadius, outlineColor, outlineThickness)
 
 	local imagePath = uiGetPlayerImage(playerId)
@@ -112,7 +142,13 @@ function uiDrawPlayerImage(playerId, width, height, roundingRadius, outlineColor
 	end
 end
 
---- Draw a full player row including avatar and player name (client).
+--- @summary Draw a full player row including avatar and player name.
+--- @param playerId number The player ID to display
+--- @param height number|nil Row height in pixels
+--- @param maxWidth number Maximum width for the row
+--- @param color table|nil RGB color override for the outline
+--- @param dim boolean|nil Whether to dim the player name
+--- @return nil
 function uiDrawPlayerRow(playerId, height, maxWidth, color, dim)
 
 	local r = 0.52
@@ -172,18 +208,33 @@ function uiDrawPlayerRow(playerId, height, maxWidth, color, dim)
 	UiPop()
 end
 
---- Draw a styled primary action button (client).
+--- @summary Draw a styled primary action button.
+--- @param title string Button label text
+--- @param width number Button width in pixels
+--- @param disabled boolean|nil Whether the button is disabled
+--- @return boolean True if the button was pressed
 function uiDrawPrimaryButton(title, width, disabled)
 	return uiDrawButton(title, width, {0.5608, 0.8745, 0.6588, 0.4}, COLOR_YELLOW, true, disabled)
 end
 
 
---- Draw a styled secondary action button (client).
+--- @summary Draw a styled secondary action button.
+--- @param title string Button label text
+--- @param width number Button width in pixels
+--- @param disabled boolean|nil Whether the button is disabled
+--- @return boolean True if the button was pressed
 function uiDrawSecondaryButton(title, width, disabled)
 	return uiDrawButton(title, width, {0,0,0,0.2}, COLOR_YELLOW, true, disabled)
 end
 
---- Draw a generic button with configurable background, hover colors and outline (client).
+--- @summary Draw a generic button with configurable background, hover colors and outline.
+--- @param title string Button label text
+--- @param width number Button width in pixels
+--- @param color table|nil RGBA background color
+--- @param hoverColor table RGBA hover highlight color
+--- @param outline boolean|nil Whether to draw an outline border
+--- @param disabled boolean|nil Whether the button is disabled
+--- @return boolean True if the button was pressed
 function uiDrawButton(title, width, color, hoverColor, outline, disabled)
 	local pressed = false
 
@@ -219,7 +270,11 @@ function uiDrawButton(title, width, color, hoverColor, outline, disabled)
 	return pressed
 end
 
---- Draw a translucent panel with optional rounded corners (client).
+--- @summary Draw a translucent panel with optional rounded corners.
+--- @param width number Panel width in pixels
+--- @param height number Panel height in pixels
+--- @param radius number|nil Corner rounding radius
+--- @return nil
 function uiDrawPanel(width, height, radius)
 
 	local hasRadius = radius and radius > 0
@@ -246,7 +301,10 @@ function uiDrawPanel(width, height, radius)
 	UiPop()
 end
 
---- Draw a text panel with background and padding (client).
+--- @summary Draw a text panel with background and padding.
+--- @param message string The message text to display
+--- @param alpha number|nil Opacity of the panel
+--- @return nil
 function uiDrawTextPanel(message, alpha)
 
 
@@ -287,7 +345,11 @@ function uiDrawTextPanel(message, alpha)
 end
 
 
---- Draw a panel containing text and an image icon (client).
+--- @summary Draw a panel containing text and an image icon.
+--- @param message string The message text to display
+--- @param imageItem table Image descriptor with path and color fields
+--- @param alpha number|nil Opacity of the panel
+--- @return nil
 function uiDrawTextAndImagePanel(message, imageItem, alpha)
 	UiPush()
 

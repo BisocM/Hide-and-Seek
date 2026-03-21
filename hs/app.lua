@@ -34,6 +34,9 @@
 
 #include "presentation/client/widgets/ui_helpers.lua"
 #include "presentation/client/widgets/hud_runtime.lua"
+#include "presentation/client/widgets/hud_markers.lua"
+#include "presentation/client/widgets/hud_scoreboard.lua"
+#include "presentation/client/widgets/hud_settings.lua"
 #include "presentation/client/scenes/team_select_scene.lua"
 
 #include "presentation/client/widgets/primitives.lua"

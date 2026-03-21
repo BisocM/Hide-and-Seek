@@ -4,18 +4,25 @@ HS.app.serverRuntime = HS.app.serverRuntime or {}
 
 local R = HS.app.serverRuntime
 
+--- @param msg string The warning message to log
+--- @param data table|nil Optional structured data for the log entry
+--- @return nil
 local function logWarn(msg, data)
 	if HS.log and HS.log.warn then
 		HS.log.warn(msg, data)
 	end
 end
 
+--- @param msg string The info message to log
+--- @param data table|nil Optional structured data for the log entry
+--- @return nil
 local function logInfo(msg, data)
 	if HS.log and HS.log.info then
 		HS.log.info(msg, data)
 	end
 end
 
+--- @return number The current timestamp in seconds
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -23,6 +30,9 @@ local function now()
 	return HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now() or 0
 end
 
+--- @param dst table The destination array to append to
+--- @param src table|nil The source array to append from
+--- @return nil
 local function appendAll(dst, src)
 	if HS.util and HS.util.table and HS.util.table.appendAll then
 		HS.util.table.appendAll(dst, src)
@@ -33,6 +43,9 @@ local function appendAll(dst, src)
 	end
 end
 
+--- @param base table|nil The base table of fields
+--- @param extra table|nil Additional fields to merge over base
+--- @return table The merged table
 local function mergeFields(base, extra)
 	if HS.util and HS.util.table and HS.util.table.mergeFields then
 		return HS.util.table.mergeFields(base, extra)
@@ -49,6 +62,8 @@ local function mergeFields(base, extra)
 	return out
 end
 
+--- @param state table The current game state
+--- @return table A flat table of round statistics for logging
 local function roundFields(state)
 	local stats = {}
 	local internal = HS.domain and HS.domain.reducers and HS.domain.reducers.internal
@@ -78,6 +93,8 @@ local function roundFields(state)
 	}
 end
 
+--- @param ev table The event to extract a toast key from
+--- @return string The toast message key or empty string
 local function eventToastKey(ev)
 	local payload = type(ev) == "table" and type(ev.payload) == "table" and ev.payload or nil
 	local message = payload and payload.message or nil
@@ -90,6 +107,9 @@ local function eventToastKey(ev)
 	return ""
 end
 
+--- @param events table[] The list of events to search
+--- @param key string The toast key to look for
+--- @return boolean True if a toast event with the given key exists
 local function hasToast(events, key)
 	local types = HS.contracts and HS.contracts.eventTypes
 	local toastType = (types and types.TOAST) or "ui.toast"
@@ -102,6 +122,9 @@ local function hasToast(events, key)
 	return false
 end
 
+--- @param events table[] The list of events to search
+--- @param eventType string The event type to find
+--- @return table|nil The first matching event or nil
 local function findEvent(events, eventType)
 	for i = 1, #(events or {}) do
 		local ev = events[i]
@@ -112,6 +135,7 @@ local function findEvent(events, eventType)
 	return nil
 end
 
+--- @return table<string, table> A map of ability ID to ability definition
 local function buildAbilityDefs()
 	local defs = {}
 	local list = (HS.abilities and HS.abilities.list and HS.abilities.list()) or {}
@@ -124,6 +148,8 @@ local function buildAbilityDefs()
 	return defs
 end
 
+--- @param state table The current game state
+--- @return table<number, string> A map of player ID to display name
 local function playerNamesMap(state)
 	local out = {}
 	local ids = HS.domain.model.sortedPlayerIds(state)
@@ -134,12 +160,19 @@ local function playerNamesMap(state)
 	return out
 end
 
+--- @param event table The event to emit to the target client
+--- @return nil
 local function emitClientEvent(event)
 	if type(event) ~= "table" then return end
 	if not (HS.infra and HS.infra.events and HS.infra.events.emit) then return end
 	HS.infra.events.emit(tonumber(event.target) or 0, event.type, event.payload)
 end
 
+--- @param state table The current game state after the events
+--- @param prevState table|nil The previous game state before the events
+--- @param events table[] The list of events to dispatch
+--- @param frameNow number The current frame timestamp
+--- @return nil
 local function handleEvents(state, prevState, events, frameNow)
 	for i = 1, #(events or {}) do
 		local ev = events[i]
@@ -155,6 +188,9 @@ local function handleEvents(state, prevState, events, frameNow)
 	end
 end
 
+--- @param env table The raw command envelope to normalize
+--- @param state table The current game state for context
+--- @return table The envelope with normalized payload fields
 local function normalizeIncomingEnvelope(env, state)
 	local T = HS.contracts and HS.contracts.commandTypes
 	if not T then return env end
@@ -223,6 +259,10 @@ local function normalizeIncomingEnvelope(env, state)
 	return env
 end
 
+--- @param state table The current game state
+--- @param frameNow number The current frame timestamp
+--- @return table state The updated state after roster sync
+--- @return table[] events Events produced by roster changes
 local function syncRoster(state, frameNow)
 	local events = {}
 	local players = HS.infra and HS.infra.players
@@ -272,13 +312,17 @@ local function syncRoster(state, frameNow)
 	return nextState, events
 end
 
-local function processCommands(state, frameNow)
+--- @param state table The current game state
+--- @param frameNow number The current frame timestamp
+--- @param abilityDefs table Precomputed ability definitions
+--- @param names table Precomputed player names map
+--- @return table state The updated state after processing commands
+--- @return table[] events Events produced by command processing
+local function processCommands(state, frameNow, abilityDefs, names)
 	local allEvents = {}
 	local validate = HS.contracts and HS.contracts.validate
 	local T = HS.contracts and HS.contracts.commandTypes
 	local envelopes = (HS.net and HS.net.server and HS.net.server.drain and HS.net.server.drain()) or {}
-	local abilityDefs = buildAbilityDefs()
-	local names = playerNamesMap(state)
 	local hostOnly = {
 		[(T and T.START_MATCH) or "start_match"] = true,
 		[(T and T.UPDATE_LOADOUT) or "update_loadout"] = true,
@@ -311,6 +355,8 @@ local function processCommands(state, frameNow)
 	return state, allEvents
 end
 
+--- @summary Initialize the server runtime, reset subsystems, and build initial state.
+--- @return nil
 function R.init()
 	if HS.net and HS.net.server and HS.net.server.init then
 		HS.net.server.init()
@@ -363,6 +409,9 @@ function R.init()
 	server.hs = st
 end
 
+--- @summary Run one server-side tick: sync roster, process commands, and advance game state.
+--- @param dt number The delta time since the last tick
+--- @return nil
 function R.tick(dt)
 	local _dt = tonumber(dt) or 0
 	local st = HS.app.store.getServer()
@@ -376,8 +425,11 @@ function R.tick(dt)
 	st, rosterEvents = syncRoster(st, frameNow)
 	appendAll(events, rosterEvents)
 
+	local abilityDefs = buildAbilityDefs()
+	local names = playerNamesMap(st)
+
 	local commandEvents
-	st, commandEvents = processCommands(st, frameNow)
+	st, commandEvents = processCommands(st, frameNow, abilityDefs, names)
 	appendAll(events, commandEvents)
 
 	local tickInput = {
@@ -385,11 +437,11 @@ function R.tick(dt)
 		dt = _dt,
 		deaths = (HS.infra and HS.infra.combat and HS.infra.combat.pollDeaths and HS.infra.combat.pollDeaths(st)) or {},
 		hurts = (HS.infra and HS.infra.combat and HS.infra.combat.pollHurts and HS.infra.combat.pollHurts()) or {},
-		playerNames = playerNamesMap(st),
+		playerNames = names,
 	}
 	local nextState, tickEvents = HS.domain.reducers.tick.reduce(st, tickInput, {
 		now = frameNow,
-		abilityDefs = buildAbilityDefs(),
+		abilityDefs = abilityDefs,
 	})
 	st = nextState
 	appendAll(events, tickEvents)

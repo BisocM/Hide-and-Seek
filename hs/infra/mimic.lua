@@ -6,18 +6,25 @@ local M = HS.infra.mimic
 
 M._active = M._active or {}
 
+--- @param msg string The info message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logInfo(msg, data)
 	if HS.log and HS.log.info then
 		HS.log.info(msg, data)
 	end
 end
 
+--- @param msg string The warning message
+--- @param data table|nil Optional structured data
+--- @return nil
 local function logWarn(msg, data)
 	if HS.log and HS.log.warn then
 		HS.log.warn(msg, data)
 	end
 end
 
+--- @return number The current game time in seconds
 local function now()
 	if HS.util and HS.util.time and HS.util.time.now then
 		return HS.util.time.now()
@@ -31,10 +38,12 @@ local function now()
 	return 0
 end
 
+--- @return string The mimic ability identifier
 local function mimicId()
 	return (HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop"
 end
 
+--- @return table The mimic configuration with maxShapes, maxVoxels, maxMass, maxExtent, walkSpeedScale
 local function mimicCfg()
 	local def = HS.abilities and HS.abilities.def and HS.abilities.def(mimicId()) or nil
 	local cfg = type(def and def.cfg) == "table" and def.cfg or {}
@@ -47,14 +56,19 @@ local function mimicCfg()
 	}
 end
 
+--- @param pid number The player ID to check
+--- @return boolean True if the player is valid
 local function isPlayerValid(pid)
 	return HS.infra and HS.infra.players and HS.infra.players.isValid and HS.infra.players.isValid(pid)
 end
 
+--- @return table|nil The player tools API or nil
 local function toolApi()
 	return HS.infra and HS.infra.playerTools or nil
 end
 
+--- @param playerId number The player ID to pick from
+--- @return number The body handle under the crosshair or 0
 local function pickBodyUnderCrosshair(playerId)
 	if type(GetPlayerPickBody) ~= "function" then
 		return 0
@@ -69,6 +83,8 @@ local function pickBodyUnderCrosshair(playerId)
 	return body > 0 and body or 0
 end
 
+--- @param bodyId number The body handle
+--- @return table Array of shape handles
 local function safeGetBodyShapes(bodyId)
 	if type(GetBodyShapes) ~= "function" then
 		return {}
@@ -80,6 +96,8 @@ local function safeGetBodyShapes(bodyId)
 	return shapes
 end
 
+--- @param bodyId number The body handle
+--- @return number The maximum axis-aligned extent of the body bounds
 local function safeGetBodyBoundsExtent(bodyId)
 	if type(GetBodyBounds) ~= "function" then
 		return 0
@@ -94,6 +112,8 @@ local function safeGetBodyBoundsExtent(bodyId)
 	return math.max(ex, ey, ez)
 end
 
+--- @param handle number The entity handle to check
+--- @return boolean True if the handle has the hs_mimic_block tag
 local function hasBlockTag(handle)
 	if type(HasTag) ~= "function" then
 		return false
@@ -102,6 +122,10 @@ local function hasBlockTag(handle)
 	return ok and blocked == true
 end
 
+--- @param state table The current game state
+--- @param playerId number The player attempting mimic
+--- @param bodyId number The body handle to validate
+--- @return boolean, table Success flag and validation data with reason on failure
 local function parseBodyValidation(state, playerId, bodyId)
 	local cfg = mimicCfg()
 	local pid = tonumber(playerId) or 0
@@ -243,10 +267,18 @@ local function parseBodyValidation(state, playerId, bodyId)
 	return true, data
 end
 
+--- @summary Validate whether a body is eligible for mimic possession.
+--- @param state table The current game state
+--- @param playerId number The player attempting mimic
+--- @param bodyId number The body handle to validate
+--- @return boolean, table Success flag and validation data
 function M.validateBody(state, playerId, bodyId)
 	return parseBodyValidation(state, playerId, bodyId)
 end
 
+--- @summary Get the localization toast key for a mimic validation failure reason.
+--- @param reason string The validation failure reason
+--- @return string The toast localization key
 function M.validationToastKey(reason)
 	if HS.contracts and HS.contracts.abilityErrors and HS.contracts.abilityErrors.mimicToastKey then
 		return HS.contracts.abilityErrors.mimicToastKey(reason)
@@ -254,6 +286,10 @@ function M.validationToastKey(reason)
 	return "hs.toast.mimicUnavailable"
 end
 
+--- @summary Select and validate the body under a player's crosshair for mimic command.
+--- @param state table The current game state
+--- @param playerId number The player selecting a mimic target
+--- @return table Selection result with bodyId, reason, shapeCount, voxelCount, mass, extent
 function M.selectForCommand(state, playerId)
 	local pid = tonumber(playerId) or 0
 	local body = pickBodyUnderCrosshair(pid)
@@ -295,6 +331,8 @@ function M.selectForCommand(state, playerId)
 	}
 end
 
+--- @param handle number The handle to check validity of
+--- @return boolean True if the handle is valid
 local function isHandleValid(handle)
 	local h = tonumber(handle) or 0
 	if h <= 0 then return false end
@@ -305,6 +343,9 @@ local function isHandleValid(handle)
 	return ok and valid == true
 end
 
+--- @param bodyId number The body handle
+--- @param fallback boolean The fallback value if API unavailable
+--- @return boolean True if the body is dynamic
 local function safeBodyDynamic(bodyId, fallback)
 	if type(IsBodyDynamic) ~= "function" then
 		return fallback == true
@@ -316,6 +357,9 @@ local function safeBodyDynamic(bodyId, fallback)
 	return dyn == true
 end
 
+--- @param bodyId number The body handle
+--- @param fallback boolean The fallback value if API unavailable
+--- @return boolean True if the body is active
 local function safeBodyActive(bodyId, fallback)
 	if type(IsBodyActive) ~= "function" then
 		return fallback == true
@@ -327,6 +371,9 @@ local function safeBodyActive(bodyId, fallback)
 	return active == true
 end
 
+--- @param bodyId number The body handle
+--- @param fallbackTr table|nil The fallback transform
+--- @return table The body transform or fallback
 local function getBodyTransformSafe(bodyId, fallbackTr)
 	bodyId = tonumber(bodyId) or 0
 	if bodyId > 0 and type(GetBodyTransform) == "function" then
@@ -338,6 +385,8 @@ local function getBodyTransformSafe(bodyId, fallbackTr)
 	return type(fallbackTr) == "table" and fallbackTr or Transform(Vec(0, 0, 0), Quat())
 end
 
+--- @param playerId number The player ID to query
+--- @return string The equipped tool ID or empty string
 local function safeGetPlayerTool(playerId)
 	local api = toolApi()
 	if api and api.getEquipped then
@@ -346,6 +395,9 @@ local function safeGetPlayerTool(playerId)
 	return ""
 end
 
+--- @param playerId number The player ID
+--- @param toolId string The tool to equip
+--- @return boolean True if the operation succeeded
 local function safeSetPlayerTool(playerId, toolId)
 	local api = toolApi()
 	if api and api.setEquipped then
@@ -354,6 +406,9 @@ local function safeSetPlayerTool(playerId, toolId)
 	return false
 end
 
+--- @param playerId number The player ID
+--- @param fallback number The fallback health value
+--- @return number The player health, minimum 0.1
 local function getPlayerHealthSafe(playerId, fallback)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then
@@ -362,21 +417,24 @@ local function getPlayerHealthSafe(playerId, fallback)
 	if type(GetPlayerHealth) ~= "function" then
 		return tonumber(fallback) or 1.0
 	end
-	local ok, hp = pcall(GetPlayerHealth, playerId)
-	if not ok then
-		return tonumber(fallback) or 1.0
-	end
+	local hp = GetPlayerHealth(playerId)
 	return math.max(0.1, tonumber(hp) or (tonumber(fallback) or 1.0))
 end
 
+--- @param playerId number The player ID
+--- @param hp number The health value to restore
+--- @return nil
 local function restorePlayerHealthSafe(playerId, hp)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 or type(SetPlayerHealth) ~= "function" then
 		return
 	end
-	pcall(SetPlayerHealth, math.max(0.1, tonumber(hp) or 1.0), playerId)
+	SetPlayerHealth(math.max(0.1, tonumber(hp) or 1.0), playerId)
 end
 
+--- @param playerId number The player ID
+--- @param tr table The transform to apply
+--- @return boolean True if the transform was applied
 local function setPlayerTransformSafe(playerId, tr)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 or type(tr) ~= "table" then
@@ -386,10 +444,13 @@ local function setPlayerTransformSafe(playerId, tr)
 		return false
 	end
 	-- MP 2.0: value first, playerId last (optional)
-	local ok = pcall(SetPlayerTransform, tr, playerId)
-	return ok == true
+	SetPlayerTransform(tr, playerId)
+	return true
 end
 
+--- @param a table First position vector
+--- @param b table Second position vector
+--- @return number The Euclidean distance between a and b
 local function vecDist(a, b)
 	local sp = HS.infra and HS.infra.spatial or nil
 	if sp and type(sp.vecDist) == "function" then
@@ -407,6 +468,8 @@ local function vecDist(a, b)
 	return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
+--- @param shapeIds table Array of shape handle IDs
+--- @return table Map of shape IDs to their collision filter layer and mask
 local function captureShapeFilters(shapeIds)
 	local out = {}
 	local list = type(shapeIds) == "table" and shapeIds or {}
@@ -427,6 +490,8 @@ local function captureShapeFilters(shapeIds)
 	return out
 end
 
+--- @param shapeFilters table Map of shape IDs to collision filters
+--- @return nil
 local function applyNoCollisions(shapeFilters)
 	if type(SetShapeCollisionFilter) ~= "function" then
 		return
@@ -442,6 +507,8 @@ local function applyNoCollisions(shapeFilters)
 	end
 end
 
+--- @param shapeFilters table Map of shape IDs to their original collision filters
+--- @return nil
 local function restoreCollisions(shapeFilters)
 	if type(SetShapeCollisionFilter) ~= "function" then
 		return
@@ -456,6 +523,10 @@ local function restoreCollisions(shapeFilters)
 	end
 end
 
+--- @param state table|nil The current game state
+--- @param playerId number The player ID
+--- @param toolId string The tool identifier
+--- @return boolean True if the tool is allowed by loadout settings
 local function toolAllowedBySettings(state, playerId, toolId)
 	toolId = tostring(toolId or "")
 	if toolId == "" or toolId == "none" then
@@ -485,6 +556,10 @@ local function toolAllowedBySettings(state, playerId, toolId)
 	return HS.loadout.allowed(assign, tonumber(p.team) or 0) == true
 end
 
+--- @param state table|nil The current game state
+--- @param playerId number The player ID
+--- @param atNow number The current time to check against
+--- @return boolean True if the player has an active mimic ability in state
 local function isMimicActiveInState(state, playerId, atNow)
 	local phase = tostring(state and state.phase or "")
 	if phase ~= HS.const.PHASE_HIDING and phase ~= HS.const.PHASE_SEEKING then
@@ -500,16 +575,21 @@ local function isMimicActiveInState(state, playerId, atNow)
 	return untilAt > (tonumber(atNow) or 0)
 end
 
+--- @param pid number The player ID
+--- @param hidden boolean|nil Whether to hide the player (defaults to true)
+--- @return nil
 local function setPlayerHiddenSafe(pid, hidden)
 	if type(SetPlayerHidden) ~= "function" then return end
-	-- SetPlayerHidden(playerId, [hidden]) — playerId first; hidden defaults to true
 	if hidden == false then
-		pcall(SetPlayerHidden, pid, false)
+		SetPlayerHidden(false, pid)
 	else
-		pcall(SetPlayerHidden, pid)
+		SetPlayerHidden(true, pid)
 	end
 end
 
+--- @param rec table The active mimic record for the player
+--- @param pid number The player ID
+--- @return nil
 local function tickProxy(rec, pid)
 	if type(rec) ~= "table" then return end
 	if not isPlayerValid(pid) then return end
@@ -536,7 +616,7 @@ local function tickProxy(rec, pid)
 	end
 
 	if type(ReleasePlayerGrab) == "function" then
-		pcall(ReleasePlayerGrab, pid)
+		ReleasePlayerGrab(pid)
 	end
 
 	if body > 0 then
@@ -566,7 +646,7 @@ local function tickProxy(rec, pid)
 			local last = tonumber(rec.lastRespawnAt) or -999
 			if (t - last) > 0.45 then
 				local hp = getPlayerHealthSafe(pid, 1.0)
-				pcall(RespawnPlayerAtTransform, targetTr, pid)
+				RespawnPlayerAtTransform(targetTr, pid)
 				restorePlayerHealthSafe(pid, hp)
 				rec.lastRespawnAt = t
 			end
@@ -578,11 +658,16 @@ local function tickProxy(rec, pid)
 	SetPlayerCrouchSpeedScale(0.01, pid)
 	SetPlayerVelocity(Vec(0, 0, 0), pid)
 	if type(SetPlayerParam) == "function" then
-		pcall(SetPlayerParam, "disableinteract", true, pid)
+		SetPlayerParam("disableinteract", true, pid)
 	end
 	safeSetPlayerTool(pid, "none")
 end
 
+--- @summary Stop an active mimic possession for a player, restoring body and player state.
+--- @param stateOrPlayerId table|number The game state or player ID (overloaded)
+--- @param playerIdOrReason number|string The player ID or reason string (overloaded)
+--- @param reason string|nil The stop reason when first arg is state
+--- @return nil
 function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 	local state = nil
 	local pid = 0
@@ -612,7 +697,7 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 	end
 
 	if type(SetPlayerParam) == "function" then
-		pcall(SetPlayerParam, "disableinteract", false, pid)
+		SetPlayerParam("disableinteract", false, pid)
 	end
 
 	local shouldRespawnNearProp = (why ~= "restart" and why ~= "reset" and why ~= "to_spectator" and why ~= "non_hider_team")
@@ -629,14 +714,14 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 			local moved = setPlayerTransformSafe(pid, exitTr)
 			if not moved and type(RespawnPlayerAtTransform) == "function" then
 				local hp = getPlayerHealthSafe(pid, 1.0)
-				pcall(RespawnPlayerAtTransform, exitTr, pid)
+				RespawnPlayerAtTransform(exitTr, pid)
 				restorePlayerHealthSafe(pid, hp)
 			end
 			if type(SetPlayerVelocity) == "function" then
-				pcall(SetPlayerVelocity, Vec(0, 0, 0), pid)
+				SetPlayerVelocity(Vec(0, 0, 0), pid)
 			end
 			if type(ReleasePlayerGrab) == "function" then
-				pcall(ReleasePlayerGrab, pid)
+				ReleasePlayerGrab(pid)
 			end
 		end
 	end
@@ -654,6 +739,11 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 	})
 end
 
+--- @summary Start mimic possession of a body for a player.
+--- @param state table The current game state
+--- @param playerId number The player who will possess the body
+--- @param bodyId number The body handle to possess
+--- @return boolean, string|nil Success flag and error reason on failure
 function M.start(state, playerId, bodyId)
 	local pid = tonumber(playerId) or 0
 	if pid <= 0 or not isPlayerValid(pid) then
@@ -676,7 +766,7 @@ function M.start(state, playerId, bodyId)
 
 	M.stop(state, pid, "restart")
 	if type(ReleasePlayerGrab) == "function" then
-		pcall(ReleasePlayerGrab, pid)
+		ReleasePlayerGrab(pid)
 	end
 
 	local playerTr = GetPlayerTransform(pid)
@@ -728,7 +818,7 @@ function M.start(state, playerId, bodyId)
 	local hp = getPlayerHealthSafe(pid, 1.0)
 	local targetTr = Transform(anchorPos, anchorRot)
 	if not setPlayerTransformSafe(pid, targetTr) and type(RespawnPlayerAtTransform) == "function" then
-		pcall(RespawnPlayerAtTransform, targetTr, pid)
+		RespawnPlayerAtTransform(targetTr, pid)
 		restorePlayerHealthSafe(pid, hp)
 	end
 
@@ -770,6 +860,8 @@ function M.start(state, playerId, bodyId)
 	return true, nil
 end
 
+--- @summary Stop all active mimic possessions and clear state.
+--- @return nil
 function M.reset()
 	local pids = {}
 	for pid in pairs(M._active) do
@@ -781,6 +873,10 @@ function M.reset()
 	M._active = {}
 end
 
+--- @summary Synchronize all active mimic proxies, stopping invalid ones.
+--- @param state table The current game state
+--- @param frameNow number|nil The current frame time
+--- @return nil
 function M.sync(state, frameNow)
 	local nowT = tonumber(frameNow) or now()
 	-- Collect keys first to avoid modifying the table while iterating

@@ -4,30 +4,42 @@ HS.select = HS.select or {}
 
 local Sel = HS.select
 
+--- @return table|nil The shared HS state table, or nil if unavailable
 local function hsShared()
 	return (shared and shared.hs) or nil
 end
 
+--- @param sh table|nil The shared state table
+--- @return table|nil The match sub-table, or nil
 local function matchView(sh)
 	if type(sh) ~= "table" then return nil end
 	return type(sh.match) == "table" and sh.match or nil
 end
 
+--- @param sh table|nil The shared state table
+--- @return table|nil The players sub-table, or nil
 local function playersView(sh)
 	if type(sh) ~= "table" then return nil end
 	return type(sh.players) == "table" and sh.players or nil
 end
 
+--- @param sh table|nil The shared state table
+--- @return table|nil The abilities sub-table, or nil
 local function abilitiesView(sh)
 	if type(sh) ~= "table" then return nil end
 	return type(sh.abilities) == "table" and sh.abilities or nil
 end
 
+--- @param sh table|nil The shared state table
+--- @return table|nil The meta sub-table, or nil
 local function metaView(sh)
 	if type(sh) ~= "table" then return nil end
 	return type(sh.meta) == "table" and sh.meta or nil
 end
 
+--- @param parent table The parent table
+--- @param key string The key to ensure exists as a table
+--- @return table The existing or newly created sub-table
 local function ensureTable(parent, key)
 	local t = parent[key]
 	if t == nil then
@@ -37,27 +49,44 @@ local function ensureTable(parent, key)
 	return t
 end
 
+--- @summary Get the shared HS state table from the multiplayer shared context.
+--- @return table|nil The shared HS state, or nil if unavailable
 function Sel.shared()
 	return hsShared()
 end
 
+--- @summary Get the local player's id from the engine.
+--- @param ctx table|nil Optional context with an engine override
+--- @return number The local player id, or 0 if unavailable
 function Sel.localPlayerId(ctx)
 	local engine = (ctx and ctx.engine) or HS.engine
 	return engine and engine.localPlayerId and engine.localPlayerId() or 0
 end
 
+--- @summary Get the team id of the local player.
+--- @param sh table|nil The shared state table
+--- @param localId number The local player id
+--- @return number The team id, or 0 if unknown
 function Sel.localTeam(sh, localId)
 	local players = playersView(sh)
 	if not players or not players.teamOf then return 0 end
 	return players.teamOf[localId] or 0
 end
 
+--- @summary Check whether the local player is eliminated.
+--- @param sh table|nil The shared state table
+--- @param localId number The local player id
+--- @return boolean True if the player is out
 function Sel.localOut(sh, localId)
 	local players = playersView(sh)
 	if not players or not players.outOf then return false end
 	return players.outOf[localId] == true
 end
 
+--- @summary Compute seconds remaining in the current phase.
+--- @param sh table|nil The shared state table
+--- @param now number The current timestamp
+--- @return number Seconds remaining, minimum 0
 function Sel.secondsLeft(sh, now)
 	local m = matchView(sh)
 	if not m then return 0 end
@@ -66,6 +95,9 @@ function Sel.secondsLeft(sh, now)
 	return math.max(0, endt - (tonumber(now) or 0))
 end
 
+--- @summary Map a phase constant to its i18n string key.
+--- @param phase number The phase constant
+--- @return string The i18n key for the phase label
 function Sel.phaseKey(phase)
 	if phase == HS.const.PHASE_SETUP then return "hs.phase.setup" end
 	if phase == HS.const.PHASE_HIDING then return "hs.phase.hiding" end
@@ -74,18 +106,28 @@ function Sel.phaseKey(phase)
 	return "hs.phase.setup"
 end
 
+--- @summary Map a team id to its i18n role string key.
+--- @param teamId number The team identifier
+--- @return string The i18n key for the role label
 function Sel.roleKey(teamId)
 	if teamId == HS.const.TEAM_SEEKERS then return "hs.role.seeker" end
 	if teamId == HS.const.TEAM_HIDERS then return "hs.role.hider" end
 	return "hs.role.spectator"
 end
 
+--- @summary Map a team id to its i18n team name string key.
+--- @param teamId number The team identifier
+--- @return string The i18n key for the team name
 function Sel.teamNameKey(teamId)
 	if teamId == HS.const.TEAM_SEEKERS then return "hs.team.seekers" end
 	if teamId == HS.const.TEAM_HIDERS then return "hs.team.hiders" end
 	return "hs.role.spectator"
 end
 
+--- @summary Build the match view-model from shared state and context, including time sync.
+--- @param ctx table|nil The runtime context with cache, side, now, and engine fields
+--- @param sh table|nil The shared HS state table
+--- @return table The match view-model with all derived fields
 function Sel.matchVm(ctx, sh)
 	ctx = ctx or (HS.ctx and HS.ctx.get and HS.ctx.get()) or { cache = {} }
 	ctx.cache = ctx.cache or {}

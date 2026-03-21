@@ -6,6 +6,8 @@ local S = HS.settings
 
 S.savePrefix = S.savePrefix or "savegame.mod.settings.hs."
 
+--- @summary Return the default game mode settings table.
+--- @return table The default settings with all fields populated
 function S.defaults()
 	return {
 		hideSeconds = 20,
@@ -26,13 +28,27 @@ function S.defaults()
 	}
 end
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @param ns table The namespaced persistence helper
+--- @param key string The setting key
+--- @param default number The fallback value
+--- @return number The stored or default numeric value
 local function readNumber(ns, key, default)
 	if ns and ns.getString then
 		local s = ns.getString(key, nil)
@@ -45,10 +61,16 @@ local function readNumber(ns, key, default)
 	return tonumber(default) or 0
 end
 
+--- @param v any The value to coerce
+--- @return boolean True if v is truthy (true, 1, "1", or "true")
 local function toBool(v)
 	return v == true or v == 1 or v == "1" or v == "true"
 end
 
+--- @param ns table The namespaced persistence helper
+--- @param key string The setting key
+--- @param default boolean The fallback value
+--- @return boolean The stored or default boolean value
 local function readBool01(ns, key, default)
 	if ns and ns.getString then
 		local s = ns.getString(key, nil)
@@ -67,16 +89,20 @@ local function readBool01(ns, key, default)
 	return default == true
 end
 
+--- @summary Normalize and validate a settings table, clamping values to valid ranges.
+--- @param input table|nil Raw settings input
+--- @param base table|nil Base settings to merge against
+--- @return table Normalized settings with all fields clamped and validated
 function S.normalize(input, base)
 	base = base or S.defaults()
 	input = input or {}
 
 	local out = {
-		hideSeconds = clamp(input.hideSeconds or base.hideSeconds, 20, 180),
-		seekSeconds = clamp(input.seekSeconds or base.seekSeconds, 5 * 60, 1800),
-		intermissionSeconds = clamp(input.intermissionSeconds or base.intermissionSeconds, 10, 60),
-		roundsToPlay = clamp(input.roundsToPlay or base.roundsToPlay, 0, 100),
-		infectionMode = toBool(input.infectionMode),
+		hideSeconds = clamp(input.hideSeconds ~= nil and input.hideSeconds or base.hideSeconds, 20, 180),
+		seekSeconds = clamp(input.seekSeconds ~= nil and input.seekSeconds or base.seekSeconds, 5 * 60, 1800),
+		intermissionSeconds = clamp(input.intermissionSeconds ~= nil and input.intermissionSeconds or base.intermissionSeconds, 10, 60),
+		roundsToPlay = clamp(input.roundsToPlay ~= nil and input.roundsToPlay or base.roundsToPlay, 0, 100),
+		infectionMode = input.infectionMode ~= nil and toBool(input.infectionMode) or base.infectionMode,
 		teamRotation = (function()
 			local r = input.teamRotation
 			if r == nil then
@@ -88,15 +114,15 @@ function S.normalize(input, base)
 			if r == 0 or r == "none" then return "none" end
 			return "swap"
 		end)(),
-		maxTeamDiff = clamp(input.maxTeamDiff or base.maxTeamDiff, 0, 10),
-		seekerGraceSeconds = clamp(input.seekerGraceSeconds or base.seekerGraceSeconds, 5, 20),
-		tagRangeMeters = clamp(input.tagRangeMeters or base.tagRangeMeters, 1.0, 20.0),
-		taggingEnabled = toBool(input.taggingEnabled),
-		tagOnlyMode = toBool(input.tagOnlyMode),
-		allowHidersKillSeekers = toBool(input.allowHidersKillSeekers),
-		hiderAbilitiesEnabled = (input.hiderAbilitiesEnabled ~= false and input.hiderAbilitiesEnabled ~= 0),
-		healthRegenEnabled = toBool(input.healthRegenEnabled),
-		seekerMapEnabled = toBool(input.seekerMapEnabled),
+		maxTeamDiff = clamp(input.maxTeamDiff ~= nil and input.maxTeamDiff or base.maxTeamDiff, 0, 10),
+		seekerGraceSeconds = clamp(input.seekerGraceSeconds ~= nil and input.seekerGraceSeconds or base.seekerGraceSeconds, 5, 20),
+		tagRangeMeters = clamp(input.tagRangeMeters ~= nil and input.tagRangeMeters or base.tagRangeMeters, 1.0, 20.0),
+		taggingEnabled = input.taggingEnabled ~= nil and toBool(input.taggingEnabled) or base.taggingEnabled,
+		tagOnlyMode = input.tagOnlyMode ~= nil and toBool(input.tagOnlyMode) or base.tagOnlyMode,
+		allowHidersKillSeekers = input.allowHidersKillSeekers ~= nil and toBool(input.allowHidersKillSeekers) or base.allowHidersKillSeekers,
+		hiderAbilitiesEnabled = input.hiderAbilitiesEnabled ~= nil and toBool(input.hiderAbilitiesEnabled) or base.hiderAbilitiesEnabled,
+		healthRegenEnabled = input.healthRegenEnabled ~= nil and toBool(input.healthRegenEnabled) or base.healthRegenEnabled,
+		seekerMapEnabled = input.seekerMapEnabled ~= nil and toBool(input.seekerMapEnabled) or base.seekerMapEnabled,
 	}
 
 	if out.tagOnlyMode then
@@ -107,6 +133,8 @@ function S.normalize(input, base)
 	return out
 end
 
+--- @summary Build the settings UI schema with localized labels and option lists.
+--- @return table Array of setting groups, each with a title and items array
 function S.schema()
 	local lang = "en"
 	if HS and HS.i18n and type(HS.i18n.detect) == "function" then
@@ -163,6 +191,9 @@ function S.schema()
 	return S._schema
 end
 
+--- @summary Write default settings values into persistent storage for any missing keys.
+--- @param persist table|nil The persistence provider, defaults to HS.persist
+--- @return nil
 function S.ensureSavegameDefaults(persist)
 	local P = persist or HS.persist
 	if not P or not P.ns then return end
@@ -190,6 +221,9 @@ function S.ensureSavegameDefaults(persist)
 	ns.ensureInt("seekerMapEnabled", d.seekerMapEnabled and 1 or 0)
 end
 
+--- @summary Read all settings from persistent storage into a payload for match start.
+--- @param persist table|nil The persistence provider, defaults to HS.persist
+--- @return table The settings payload including loadout if enabled
 function S.readHostStartPayload(persist)
 	local P = persist or HS.persist
 	if not P or not P.ns then return S.normalize({}, S.defaults()) end

@@ -7,36 +7,63 @@ local ITEM_TIME = 4.2
 local FADE_OUT = 0.65
 local FADE_IN = 0.14
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @param teamId number The team identifier
+--- @return table The team color RGBA table
 local function teamColor(teamId)
 	return HS.engine.teamColor(teamId)
 end
 
+--- @param playerId number The player ID
+--- @return string The player's display name
 local function safePlayerName(playerId)
 	return HS.engine.playerName(playerId)
 end
 
+--- @param name string|nil The name to validate
+--- @return boolean True if the name is non-empty and usable
 local function isUsableName(name)
 	name = tostring(name or "")
 	if name == "" or name == "?" then return false end
 	return true
 end
 
+--- @param _method string The elimination method (unused)
+--- @return string The icon path for the feed entry
 local function iconForMethod(_method)
 	local icons = HS.ui and HS.ui.icons or nil
 	return (icons and icons.tag) or "ui/hud/crosshair-hand.png"
 end
 
+--- @summary Initialize the kill feed widget.
+--- @return nil
 function HS.cli.feed.init()
 	HS.cli.feed._items = HS.cli.feed._items or {}
 end
 
+--- @summary Push a new elimination entry to the kill feed.
+--- @param attackerId number The attacker player ID
+--- @param victimId number The victim player ID
+--- @param method string The elimination method
+--- @param attackerName string The attacker display name
+--- @param victimName string The victim display name
+--- @return nil
 function HS.cli.feed.push(attackerId, victimId, method, attackerName, victimName)
 	local a = tonumber(attackerId) or 0
 	local v = tonumber(victimId) or 0
@@ -66,6 +93,9 @@ function HS.cli.feed.push(attackerId, victimId, method, attackerName, victimName
 	end
 end
 
+--- @summary Update feed item timers and remove expired entries.
+--- @param dt number Delta time since last tick
+--- @return nil
 function HS.cli.feed.tick(dt)
 	if not HS.cli.feed._items or #HS.cli.feed._items == 0 then return end
 	for i = #HS.cli.feed._items, 1, -1 do
@@ -77,6 +107,8 @@ function HS.cli.feed.tick(dt)
 	end
 end
 
+--- @summary Draw the kill feed UI on screen.
+--- @return nil
 function HS.cli.feed.draw()
 	local items = HS.cli.feed._items
 	if not items or #items == 0 then return end

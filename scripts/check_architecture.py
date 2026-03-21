@@ -232,6 +232,22 @@ def main() -> int:
 		fail_msg("Seeker grace is enforced",
 		         f"seekerGraceEndsAt not found in {_rel(tick_reducer, project_root)}")
 
+	# 14. No pcall-wrapped Teardown player/engine state functions.
+	# Teardown requires these to be called directly; pcall breaks engine dispatch.
+	pcall_pattern = (
+		r"pcall\("
+		r"(DisablePlayerInput|EnablePlayerInput|SetPlayerWalkingSpeed|"
+		r"SetPlayerCrouchSpeedScale|SetPlayerVelocity|SetPlayerParam|"
+		r"ReleasePlayerGrab|SetPlayerColor|RespawnPlayerAtTransform|"
+		r"DisablePlayerDamage|SetToolAmmo|GetPlayerHealth|SetPlayerHealth|"
+		r"SetPlayerTransform|SetPlayerHidden|SetPlayerTool)"
+	)
+	pcall_hits = _search(all_hs, pcall_pattern)
+	if pcall_hits:
+		fail("No pcall-wrapped Teardown player state functions", pcall_hits)
+	else:
+		ok("No pcall-wrapped Teardown player state functions")
+
 	# ── Summary ────────────────────────────────────────────────────────
 
 	if failures:

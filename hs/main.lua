@@ -3,6 +3,10 @@
 
 #include "app.lua"
 
+--- @param label string A descriptive label for error reporting
+--- @param fn function|nil The function to call safely
+--- @param ... any Arguments forwarded to fn
+--- @return nil
 local function safeCall(label, fn, ...)
 	if type(fn) ~= "function" then return end
 	local ok, err = pcall(fn, ...)
@@ -27,22 +31,34 @@ local function safeCall(label, fn, ...)
 	end
 end
 
+--- @summary Initialize the server-side game state.
+--- @return nil
 function server.init()
 	safeCall("server.init", HS.app and HS.app.server and HS.app.server.init)
 end
 
+--- @summary Run one server-side game tick.
+--- @param dt number The delta time since the last tick
+--- @return nil
 function server.tick(dt)
 	safeCall("server.tick", HS.app and HS.app.server and HS.app.server.tick, dt)
 end
 
+--- @summary Initialize the client-side game state.
+--- @return nil
 function client.init()
 	safeCall("client.init", HS.app and HS.app.client and HS.app.client.init)
 end
 
+--- @summary Run one client-side game tick.
+--- @param dt number The delta time since the last tick
+--- @return nil
 function client.tick(dt)
 	safeCall("client.tick", HS.app and HS.app.client and HS.app.client.tick, dt)
 end
 
+--- @summary Draw the client-side HUD and UI each frame.
+--- @return nil
 function client.draw()
 	safeCall("client.draw", HS.app and HS.app.client and HS.app.client.draw)
 end

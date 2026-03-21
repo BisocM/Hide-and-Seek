@@ -8,19 +8,38 @@ HS.ui.icons = HS.ui.icons or {
 
 local P = HS.ui.primitives
 
+--- @param v number The value to clamp
+--- @param a number The minimum bound
+--- @param b number The maximum bound
+--- @return number The clamped value
 local function clamp(v, a, b)
+	local n = tonumber(v) or 0
 	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(tonumber(v) or 0, a, b)
+		return HS.util.math.clamp(n, a, b)
 	end
-	return HS.util.clamp(tonumber(v) or 0, a, b)
+	if HS.util and HS.util.clamp then
+		return HS.util.clamp(n, a, b)
+	end
+	if n < a then return a end
+	if n > b then return b end
+	return n
 end
 
+--- @summary Clear all elements from an array in place.
+--- @param t table The array to clear
+--- @return nil
 function P.clearArray(t)
 	for i = #t, 1, -1 do
 		t[i] = nil
 	end
 end
 
+--- @summary Compute alpha for fade-in/out animation at a given time.
+--- @param t number Current elapsed time
+--- @param dur number Total duration
+--- @param fadeIn number Fade-in duration
+--- @param fadeOut number Fade-out duration
+--- @return number Alpha value between 0 and 1
 function P.fadeAlpha(t, dur, fadeIn, fadeOut)
 	t = tonumber(t) or 0
 	dur = tonumber(dur) or 0
@@ -28,16 +47,22 @@ function P.fadeAlpha(t, dur, fadeIn, fadeOut)
 	fadeOut = tonumber(fadeOut) or 0
 
 	if fadeIn > 0 and t < fadeIn then
-		return HS.util.clamp(t / fadeIn, 0, 1)
+		return clamp(t / fadeIn, 0, 1)
 	end
 	if fadeOut > 0 and (dur - t) < fadeOut then
-		return HS.util.clamp((dur - t) / fadeOut, 0, 1)
+		return clamp((dur - t) / fadeOut, 0, 1)
 	end
 	return 1.0
 end
 
+--- @summary Draw a frosted glass pill-shaped panel.
+--- @param width number Panel width in pixels
+--- @param height number Panel height in pixels
+--- @param radius number Corner rounding radius
+--- @param alpha number|nil Overall opacity multiplier
+--- @return nil
 function P.glassPill(width, height, radius, alpha)
-	local a = HS.util.clamp(tonumber(alpha) or 1, 0, 1)
+	local a = clamp(tonumber(alpha) or 1, 0, 1)
 	local theme = HS.ui and HS.ui.theme or nil
 	local blur = (theme and theme.alpha and theme.alpha.glassBlur) or 0.45
 	local fill = (theme and theme.alpha and theme.alpha.glassFill) or 0.20
@@ -61,6 +86,9 @@ function P.glassPill(width, height, radius, alpha)
 	UiPop()
 end
 
+--- @summary Get the maximum dimension of an icon image, caching the result.
+--- @param path string The icon image file path
+--- @return number The largest dimension of the icon in pixels
 function P.iconDim(path)
 	P._iconDims = P._iconDims or {}
 	local d = P._iconDims[path]
@@ -74,6 +102,11 @@ function P.iconDim(path)
 	return d
 end
 
+--- @summary Draw an icon with a circular background badge.
+--- @param path string The icon image file path
+--- @param size number|nil The icon size in pixels
+--- @param alpha number|nil Opacity multiplier
+--- @return boolean True if the icon was drawn successfully
 function P.iconBadge(path, size, alpha)
 	size = tonumber(size) or 18
 	alpha = clamp(alpha or 1, 0, 1)
