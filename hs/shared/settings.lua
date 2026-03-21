@@ -45,6 +45,10 @@ local function readNumber(ns, key, default)
 	return tonumber(default) or 0
 end
 
+local function toBool(v)
+	return v == true or v == 1 or v == "1" or v == "true"
+end
+
 local function readBool01(ns, key, default)
 	if ns and ns.getString then
 		local s = ns.getString(key, nil)
@@ -72,12 +76,12 @@ function S.normalize(input, base)
 		seekSeconds = clamp(input.seekSeconds or base.seekSeconds, 5 * 60, 1800),
 		intermissionSeconds = clamp(input.intermissionSeconds or base.intermissionSeconds, 10, 60),
 		roundsToPlay = clamp(input.roundsToPlay or base.roundsToPlay, 0, 100),
-		infectionMode = (input.infectionMode == true),
+		infectionMode = toBool(input.infectionMode),
 		teamRotation = (function()
 			local r = input.teamRotation
 			if r == nil then
-				if input.swapTeamsEachRound == true then return "swap"
-				elseif input.swapTeamsEachRound == false then return "none"
+				if toBool(input.swapTeamsEachRound) then return "swap"
+				elseif input.swapTeamsEachRound == false or input.swapTeamsEachRound == 0 then return "none"
 				else return base.teamRotation or "swap" end
 			end
 			if r == 2 or r == "shuffle" then return "shuffle" end
@@ -87,12 +91,12 @@ function S.normalize(input, base)
 		maxTeamDiff = clamp(input.maxTeamDiff or base.maxTeamDiff, 0, 10),
 		seekerGraceSeconds = clamp(input.seekerGraceSeconds or base.seekerGraceSeconds, 5, 20),
 		tagRangeMeters = clamp(input.tagRangeMeters or base.tagRangeMeters, 1.0, 20.0),
-		taggingEnabled = (input.taggingEnabled == true),
-		tagOnlyMode = (input.tagOnlyMode == true),
-		allowHidersKillSeekers = (input.allowHidersKillSeekers == true),
-		hiderAbilitiesEnabled = (input.hiderAbilitiesEnabled ~= false),
-		healthRegenEnabled = (input.healthRegenEnabled == true),
-		seekerMapEnabled = (input.seekerMapEnabled == true),
+		taggingEnabled = toBool(input.taggingEnabled),
+		tagOnlyMode = toBool(input.tagOnlyMode),
+		allowHidersKillSeekers = toBool(input.allowHidersKillSeekers),
+		hiderAbilitiesEnabled = (input.hiderAbilitiesEnabled ~= false and input.hiderAbilitiesEnabled ~= 0),
+		healthRegenEnabled = toBool(input.healthRegenEnabled),
+		seekerMapEnabled = toBool(input.seekerMapEnabled),
 	}
 
 	if out.tagOnlyMode then

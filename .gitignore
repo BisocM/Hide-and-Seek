@@ -2,3 +2,5 @@ lua5.4_5.4.6-3build2_amd64.deb
 .vscode/settings.json
 AGENTS.md
 /docs
+/.claude
+/.build

@@ -1,0 +1,90 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "HS: Check Annotations",
+			"type": "shell",
+			"command": "python",
+			"args": ["scripts/check_annotations.py"],
+			"group": "build",
+			"presentation": {
+				"reveal": "silent",
+				"panel": "shared"
+			},
+			"problemMatcher": {
+				"owner": "hs-annotations",
+				"fileLocation": "relative",
+				"pattern": {
+					"regexp": "^\\s+(.*?):(\\d+)\\s+(\\S+)\\s+(.*)$",
+					"file": 1,
+					"line": 2,
+					"message": 4
+				},
+				"severity": "error"
+			},
+			"runOptions": {
+				"runOn": "folderOpen"
+			}
+		},
+		{
+			"label": "HS: Check Architecture",
+			"type": "shell",
+			"command": "python",
+			"args": ["scripts/check_architecture.py"],
+			"group": "build",
+			"presentation": {
+				"reveal": "silent",
+				"panel": "shared"
+			},
+			"problemMatcher": {
+				"owner": "hs-architecture",
+				"fileLocation": "relative",
+				"pattern": {
+					"regexp": "^\\s+(.*?):(\\d+)\\s+(.*)$",
+					"file": 1,
+					"line": 2,
+					"message": 3
+				},
+				"severity": "error"
+			}
+		},
+		{
+			"label": "HS: Full Verify",
+			"type": "shell",
+			"command": "python",
+			"args": ["scripts/verify.py"],
+			"group": {
+				"kind": "build",
+				"isDefault": true
+			},
+			"presentation": {
+				"reveal": "always",
+				"panel": "shared"
+			},
+			"problemMatcher": [
+				{
+					"owner": "hs-annotations",
+					"fileLocation": "relative",
+					"pattern": {
+						"regexp": "^\\s+(.*?):(\\d+)\\s+(\\S+)\\s+(.*)$",
+						"file": 1,
+						"line": 2,
+						"message": 4
+					},
+					"severity": "error"
+				},
+				{
+					"owner": "hs-architecture",
+					"fileLocation": "relative",
+					"pattern": {
+						"regexp": "^\\s+(.*?):(\\d+)\\s+(.*)$",
+						"file": 1,
+						"line": 2,
+						"message": 3
+					},
+					"severity": "error"
+				}
+			]
+		}
+	]
+}
