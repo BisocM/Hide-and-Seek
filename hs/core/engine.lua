@@ -191,7 +191,8 @@ end
 --- @return boolean True if the call was dispatched successfully
 function E.clientCall(targetPlayerId, fnName, ...)
 	if not isFn(ClientCall) then return false end
-	return pcall(ClientCall, targetPlayerId, fnName, ...) == true
+	ClientCall(targetPlayerId, fnName, ...)
+	return true
 end
 
 local _warnedUnknownServerCall = {}

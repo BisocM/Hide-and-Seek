@@ -115,6 +115,24 @@ end
 
 --- @param vm table|nil The match view model
 --- @param def table|nil The ability definition
+--- @return boolean True if the ability is disabled by the admin abilities config
+local function isAbilityAdminDisabled(vm, def)
+	if not def or not vm then return false end
+	local cfg = vm.settings and vm.settings.abilitiesConfig
+	if type(cfg) ~= "table" or type(cfg.perAbility) ~= "table" then return false end
+	local abCfg = cfg.perAbility[tostring(def.id or "")]
+	if type(abCfg) ~= "table" then return false end
+	if abCfg.enabled == false then return true end
+	local AC = HS.abilities_config
+	if AC and AC.teamAllowed and abCfg.team ~= nil then
+		local playerTeam = tonumber(vm.me and vm.me.team) or 0
+		if not AC.teamAllowed(abCfg.team, playerTeam) then return true end
+	end
+	return false
+end
+
+--- @param vm table|nil The match view model
+--- @param def table|nil The ability definition
 --- @return table|nil The ability state from the view model
 local function abilityVm(vm, def)
 	if not vm or not def or not vm.abilities then return nil end
@@ -227,243 +245,15 @@ local function clearPredictedArmed(abilityId)
 	end
 end
 
---- @return string The mimic prop ability identifier
-local function mimicAbilityId()
-	return (HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop"
-end
+#include "abilities/mimic_controller.lua"
 
---- @param reason string The mimic failure reason
---- @return string The localization key for the toast message
-local function mimicToastKey(reason)
-	if HS.contracts and HS.contracts.abilityErrors and HS.contracts.abilityErrors.mimicToastKey then
-		return HS.contracts.abilityErrors.mimicToastKey(reason)
-	end
-	return "hs.toast.mimicUnavailable"
-end
-
---- @return table The mimic selection state, initialized if needed
-local function ensureMimicSelection()
-	C._mimicSelection = C._mimicSelection or {
-		active = false,
-		hoverBodyId = 0,
-		bodyId = 0,
-		valid = false,
-		reason = "no_pick",
-		keyName = "",
-		lastInvalidToastAt = -999,
-	}
-	return C._mimicSelection
-end
-
---- @return nil
-local function clearMimicSelection()
-	local s = ensureMimicSelection()
-	s.active = false
-	s.hoverBodyId = 0
-	s.bodyId = 0
-	s.valid = false
-	s.reason = "no_pick"
-	s.keyName = ""
-end
-
---- @param vm table|nil The match view model
---- @param now number|nil The current timestamp
---- @return boolean True if the local player has an active mimic ability
-local function isLocalMimicActive(vm, now)
-	if not vm or not vm.me or not vm.abilities then
-		return false
-	end
-	if vm.me.team ~= HS.const.TEAM_HIDERS or vm.me.out == true then
-		return false
-	end
-	local ab = vm.abilities[mimicAbilityId()]
-	local untilAt = tonumber(ab and ab.armedUntil) or 0
-	return untilAt > (tonumber(now) or HS.engine.now())
-end
-
---- @param vm table|nil The match view model
---- @param now number|nil The current timestamp
---- @return nil
-local function updateMimicCamera(vm, now)
-	C._mimicCamera = C._mimicCamera or {
-		active = false,
-		prevThirdPersonKnown = false,
-		prevThirdPerson = false,
-	}
-	local cam = C._mimicCamera
-	local active = isLocalMimicActive(vm, now)
-
-	if active then
-		if cam.active ~= true and type(GetBool) == "function" then
-			local ok, v = pcall(GetBool, "game.thirdperson")
-			cam.prevThirdPersonKnown = ok
-			cam.prevThirdPerson = ok and v == true
-		end
-		if type(RequestThirdPerson) == "function" then
-			pcall(RequestThirdPerson, true)
-		end
-		if type(SetPlayerCameraOffsetTransform) == "function" then
-			local off = Transform(Vec(0, 1.0, 3.4), Quat())
-			local ok = pcall(SetPlayerCameraOffsetTransform, off, true)
-			if not ok then
-				pcall(SetPlayerCameraOffsetTransform, off)
-			end
-		end
-	elseif cam.active == true then
-		if type(RequestThirdPerson) == "function" then
-			local desired = cam.prevThirdPersonKnown and cam.prevThirdPerson == true
-			pcall(RequestThirdPerson, desired)
-		end
-		if type(SetPlayerCameraOffsetTransform) == "function" then
-			local reset = Transform(Vec(0, 0, 0), Quat())
-			local ok = pcall(SetPlayerCameraOffsetTransform, reset, false)
-			if not ok then
-				pcall(SetPlayerCameraOffsetTransform, reset)
-			end
-		end
-	end
-
-	cam.active = active
-end
-
---- @param key string The toast localization key
---- @param seconds number|nil The display duration in seconds
---- @return nil
-local function showToastKey(key, seconds)
-	if not (HS.cli and HS.cli.toast and HS.cli.toast.show) then
-		return
-	end
-	HS.cli.toast.show({ key = tostring(key or "") }, tonumber(seconds) or 1.2)
-end
-
---- @param localPlayerId number The local player's ID
---- @return number The body ID under the player's crosshair, or 0
-local function pickMimicBody(localPlayerId)
-	local pid = tonumber(localPlayerId) or 0
-	if pid <= 0 then
-		return 0
-	end
-	local body = 0
-	if type(GetPlayerPickBody) == "function" then
-		local ok, v = pcall(GetPlayerPickBody, pid)
-		body = ok and (tonumber(v) or 0) or 0
-	end
-	if body > 0 then
-		return body
-	end
-	if type(GetPlayerPickShape) == "function" and type(GetShapeBody) == "function" then
-		local okS, sid = pcall(GetPlayerPickShape, pid)
-		sid = okS and (tonumber(sid) or 0) or 0
-		if sid > 0 then
-			local okB, bid = pcall(GetShapeBody, sid)
-			bid = okB and (tonumber(bid) or 0) or 0
-			if bid > 0 then
-				return bid
-			end
-		end
-	end
-	return 0
-end
-
---- @param bodyId number The body ID to validate
---- @param playerId number The player attempting to mimic
---- @return boolean, string Whether the body is valid and the failure reason
-local function validateMimicBody(bodyId, playerId)
-	bodyId = tonumber(bodyId) or 0
-	playerId = tonumber(playerId) or 0
-	if bodyId <= 0 then
-		return false, "no_pick"
-	end
-	if HS.infra and HS.infra.mimic and HS.infra.mimic.validateBody then
-		local ok, data = HS.infra.mimic.validateBody(nil, playerId, bodyId)
-		if ok == true then
-			return true, ""
-		end
-		return false, tostring(data and data.reason or "invalid")
-	end
-	return true, ""
-end
-
---- @param bodyId number The body ID to highlight
---- @param valid boolean Whether the body is a valid mimic target
---- @return nil
-local function drawMimicHighlight(bodyId, valid)
-	bodyId = tonumber(bodyId) or 0
-	if bodyId <= 0 then return end
-
-	local r, g, b = 1.0, 0.34, 0.34
-	if valid == true then
-		r, g, b = 0.32, 1.0, 0.42
-	end
-
-	if type(DrawBodyOutline) == "function" then
-		pcall(DrawBodyOutline, bodyId, r, g, b, 1.0)
-		return
-	end
-
-	if type(GetBodyShapes) == "function" and type(DrawShapeOutline) == "function" then
-		local ok, shapes = pcall(GetBodyShapes, bodyId)
-		if ok and type(shapes) == "table" then
-			for i = 1, #shapes do
-				pcall(DrawShapeOutline, tonumber(shapes[i]) or 0, r, g, b, 1.0)
-			end
-		end
-	end
-end
-
---- @param vm table The match view model
---- @param def table The mimic ability definition
---- @param cd number Cooldown time remaining
---- @param armed boolean Whether the ability is currently armed
---- @param now number The current timestamp
---- @return boolean True if the input was handled by mimic logic
-local function handleMimicAbilityInput(vm, def, cd, armed, now)
-	local sel = ensureMimicSelection()
-	local keyName = abilityInputKey(def)
-
-	if keyName ~= "" and HS.input and HS.input.keyPressed and HS.input.keyPressed(keyName) then
-		beginPressAnim(def.id, now)
-		if not sel.active then
-			if cd <= 0 and not armed then
-				sel.active = true
-				sel.keyName = keyName
-			end
-			return true
-		end
-
-		if sel.valid and sel.bodyId > 0 then
-			if HS.app and HS.app.commands and HS.app.commands.ability then
-				if HS.app.commands.ability(def.id, "use", vm.me.id, nil, {
-					mimicBodyId = sel.bodyId,
-					mimicReason = "",
-				}) then
-					clearMimicSelection()
-				end
-			end
-		else
-			local t = tonumber(now) or HS.engine.now()
-			if (t - (tonumber(sel.lastInvalidToastAt) or -999)) > 0.35 then
-				sel.lastInvalidToastAt = t
-				showToastKey(mimicToastKey(sel.reason), 1.25)
-			end
-			clearMimicSelection()
-		end
-		return true
-	end
-
-	if not sel.active then
-		return false
-	end
-
-	local bodyId = pickMimicBody(vm and vm.me and vm.me.id)
-	local valid, reason = validateMimicBody(bodyId, vm and vm.me and vm.me.id)
-	sel.hoverBodyId = bodyId
-	sel.bodyId = valid and bodyId or 0
-	sel.valid = valid == true
-	sel.reason = valid and "" or tostring(reason or "invalid")
-
-	return true
-end
+local mimicAbilityId = C._mimic.mimicAbilityId
+local mimicToastKey = C._mimic.mimicToastKey
+local ensureMimicSelection = C._mimic.ensureMimicSelection
+local clearMimicSelection = C._mimic.clearMimicSelection
+local updateMimicCamera = C._mimic.updateMimicCamera
+local handleMimicAbilityInput = C._mimic.handleMimicAbilityInput
+local drawMimicHighlight = C._mimic.drawMimicHighlight
 
 --- @summary Initialize the abilities controller state.
 --- @return nil
@@ -621,55 +411,87 @@ function C.tick(_dt, _ctx, vm)
 	local mimicId = mimicAbilityId()
 
 	for _, def in ipairs(HS.abilities.list()) do
-		local st = abilityVm(vm, def) or {}
-		local readyAt = tonumber(st.readyAt) or 0
-		local serverArmedUntil = tonumber(st.armedUntil) or 0
-		local predictedArmedUntil = getPredictedArmedUntil(def.id, now)
-		local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
-		local cd = HS.abilities.cooldownLeft(now, readyAt)
-		local armed = HS.abilities.isArmed(now, armedUntil)
-		local keyName = abilityInputKey(def)
-		local sentUseThisTick = false
+		if not isAbilityAdminDisabled(vm, def) then
+			local st = abilityVm(vm, def) or {}
+			local readyAt = tonumber(st.readyAt) or 0
+			local serverArmedUntil = tonumber(st.armedUntil) or 0
+			local predictedArmedUntil = getPredictedArmedUntil(def.id, now)
+			local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
+			local cd = HS.abilities.cooldownLeft(now, readyAt)
+			local armed = HS.abilities.isArmed(now, armedUntil)
+			local keyName = abilityInputKey(def)
+			local sentUseThisTick = false
 
-		local handledByMimic = false
-		if tostring(def and def.id or "") == mimicId then
-			handledByMimic = handleMimicAbilityInput(vm, def, cd, armed, now)
-		end
+			local handledByMimic = false
+			if tostring(def and def.id or "") == mimicId then
+				handledByMimic = handleMimicAbilityInput(vm, def, cd, armed, now)
+			end
 
-		if handledByMimic ~= true then
-			if keyName ~= "" and HS.input and HS.input.keyPressed and HS.input.keyPressed(keyName) then
-				beginPressAnim(def.id, now)
-				if cd <= 0 and not armed then
-					if HS.app and HS.app.commands and HS.app.commands.ability then
-						if HS.app.commands.ability(def.id, "use", vm.me.id) then
-							setPredictedArmed(def, now)
-							sentUseThisTick = true
+			if handledByMimic ~= true then
+				if keyName ~= "" and HS.input and HS.input.keyPressed and HS.input.keyPressed(keyName) then
+					beginPressAnim(def.id, now)
+					if cd <= 0 and not armed then
+						if HS.app and HS.app.commands and HS.app.commands.ability then
+							if HS.app.commands.ability(def.id, "use", vm.me.id) then
+								setPredictedArmed(def, now)
+								sentUseThisTick = true
+							end
 						end
 					end
 				end
 			end
-		end
 
-		if (armed or sentUseThisTick) and type(def.trigger) == "table" then
-			local action = tostring(def.trigger.action or "")
-			local event = tostring(def.trigger.event or "")
-			if action ~= "" and event ~= "" then
-				local pressed = false
-				if HS.input and HS.input.pressed then
-					pressed = HS.input.pressed(action)
-				elseif HS.engine and HS.engine.inputPressed then
-					pressed = HS.engine.inputPressed(action)
-				end
-				if pressed then
-					if HS.app and HS.app.commands and HS.app.commands.ability then
-						if HS.app.commands.ability(def.id, event, vm.me.id) then
-							clearPredictedArmed(def.id)
+			if (armed or sentUseThisTick) and type(def.trigger) == "table" then
+				local action = tostring(def.trigger.action or "")
+				local event = tostring(def.trigger.event or "")
+				if action ~= "" and event ~= "" then
+					local pressed = false
+					if HS.input and HS.input.pressed then
+						pressed = HS.input.pressed(action)
+					elseif HS.engine and HS.engine.inputPressed then
+						pressed = HS.engine.inputPressed(action)
+					end
+					if pressed then
+						if HS.app and HS.app.commands and HS.app.commands.ability then
+							if HS.app.commands.ability(def.id, event, vm.me.id) then
+								clearPredictedArmed(def.id)
+							end
 						end
 					end
 				end
 			end
 		end
 	end
+end
+
+--- @param path string The raw icon image path to resolve
+--- @return string|false The resolved path, or false if not found
+local function resolveIconPath(path)
+	C._resolvedIcons = C._resolvedIcons or {}
+	local resolved = C._resolvedIcons[path]
+	if resolved ~= nil then return resolved end
+	if type(UiHasImage) ~= "function" then
+		C._resolvedIcons[path] = path
+		return path
+	end
+	if HS.engine.uiHasImage(path) then
+		C._resolvedIcons[path] = path
+		return path
+	end
+	local ext = string.sub(path, -4)
+	local alt = (ext == ".jpg") and (string.sub(path, 1, -5) .. ".png")
+		or (ext == ".png") and (string.sub(path, 1, -5) .. ".jpg") or ""
+	if alt ~= "" and HS.engine.uiHasImage(alt) then
+		C._resolvedIcons[path] = alt
+		return alt
+	end
+	local fb = (HS.ui and HS.ui.icons and HS.ui.icons.tag) or "ui/hud/crosshair-hand.png"
+	if HS.engine.uiHasImage(fb) then
+		C._resolvedIcons[path] = fb
+		return fb
+	end
+	C._resolvedIcons[path] = false
+	return false
 end
 
 --- @param path string The icon image path
@@ -679,46 +501,9 @@ end
 local function drawAbilityIcon(path, size, alpha)
 	path = tostring(path or "")
 	if path == "" then return end
-
-	C._resolvedIcons = C._resolvedIcons or {}
-	local resolved = C._resolvedIcons[path]
-	if resolved == nil then
-		if type(UiHasImage) ~= "function" then
-			resolved = path
-			C._resolvedIcons[path] = resolved
-		else
-			local found = nil
-			if HS.engine.uiHasImage(path) then
-				found = path
-			else
-				local alt = ""
-				if string.sub(path, -4) == ".jpg" then
-					alt = string.sub(path, 1, -5) .. ".png"
-				elseif string.sub(path, -4) == ".png" then
-					alt = string.sub(path, 1, -5) .. ".jpg"
-				end
-				if alt ~= "" and HS.engine.uiHasImage(alt) then
-					found = alt
-				else
-					local fallback = (HS.ui and HS.ui.icons and HS.ui.icons.tag) or "ui/hud/crosshair-hand.png"
-					if HS.engine.uiHasImage(fallback) then
-						found = fallback
-					end
-				end
-			end
-			if found == nil then
-				return
-			end
-			resolved = found
-			C._resolvedIcons[path] = resolved
-		end
-	end
-
-	if resolved == false then return end
-
-	local dim = (HS.ui.primitives and HS.ui.primitives.iconDim and HS.ui.primitives.iconDim(resolved)) or 1
-	dim = math.max(1, tonumber(dim) or 1)
-
+	local resolved = resolveIconPath(path)
+	if not resolved then return end
+	local dim = math.max(1, tonumber((HS.ui.primitives and HS.ui.primitives.iconDim and HS.ui.primitives.iconDim(resolved)) or 1) or 1)
 	UiPush()
 	UiAlign("center middle")
 	UiColor(1, 1, 1, alpha)
@@ -832,29 +617,53 @@ function C.draw(_ctx, vm)
 
 	for slot = 1, slotCount do
 		local def = bySlot[slot]
+		local hasAbility = def ~= nil
+		local adminDisabled = hasAbility and isAbilityAdminDisabled(vm, def) or false
+
 		local st = def and (abilityVm(vm, def) or {}) or nil
 		local readyAt = tonumber(st and st.readyAt) or 0
 		local serverArmedUntil = tonumber(st and st.armedUntil) or 0
 		local predictedArmedUntil = def and getPredictedArmedUntil(def.id, now) or 0
 		local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
-		local cdLeft = def and HS.abilities.cooldownLeft(now, readyAt) or 0
-		local cdTotal = clamp(def and def.cooldownSeconds or 1, 0.1, 999)
-		local armed = def and HS.abilities.isArmed(now, armedUntil) or false
-		local hasAbility = def ~= nil
-		local pressAmount = hasAbility and pressAnimAmount(def.id, now) or 0
+		local cdLeft = (hasAbility and not adminDisabled) and HS.abilities.cooldownLeft(now, readyAt) or 0
+		local abCfg = hasAbility and vm.settings and vm.settings.abilitiesConfig
+			and type(vm.settings.abilitiesConfig.perAbility) == "table"
+			and vm.settings.abilitiesConfig.perAbility[def.id] or nil
+		local cdTotal = clamp(tonumber(abCfg and abCfg.cooldownSeconds) or (def and def.cooldownSeconds) or 1, 0.1, 999)
+		local armed = (hasAbility and not adminDisabled) and HS.abilities.isArmed(now, armedUntil) or false
+		local pressAmount = (hasAbility and not adminDisabled) and pressAnimAmount(def.id, now) or 0
 
-		local alpha = hasAbility and ((cdLeft > 0) and 0.78 or 1.0) or 0.72
+		local alpha = 0.72
+		if hasAbility then
+			if adminDisabled then
+				alpha = 0.28
+			elseif cdLeft > 0 then
+				alpha = 0.78
+			else
+				alpha = 1.0
+			end
+		end
 		local keyText = abilityKeyText(def, slot)
 
 		UiPush()
 		UiAlign("left top")
 
+		-- Slot background
 		UiColor(0, 0, 0, 0.34 * alpha)
 		UiRoundedRect(size, size, radius)
-		UiColor(tr, tg, tb, (hasAbility and 0.18 or 0.10) * alpha)
-		UiRoundedRect(size, size, radius)
-		UiColor(tr, tg, tb, (hasAbility and 0.55 or 0.30) * alpha)
-		UiRoundedRectOutline(size, size, radius, 3)
+
+		if adminDisabled then
+			-- Red-tinted background for disabled abilities
+			UiColor(0.9, 0.2, 0.2, 0.08)
+			UiRoundedRect(size, size, radius)
+			UiColor(0.6, 0.2, 0.2, 0.35)
+			UiRoundedRectOutline(size, size, radius, 3)
+		else
+			UiColor(tr, tg, tb, (hasAbility and 0.18 or 0.10) * alpha)
+			UiRoundedRect(size, size, radius)
+			UiColor(tr, tg, tb, (hasAbility and 0.55 or 0.30) * alpha)
+			UiRoundedRectOutline(size, size, radius, 3)
+		end
 
 		if armed then
 			UiColor(COLOR_YELLOW[1], COLOR_YELLOW[2], COLOR_YELLOW[3], 0.72)
@@ -862,6 +671,7 @@ function C.draw(_ctx, vm)
 		end
 
 		if hasAbility then
+			-- Ability icon
 			UiPush()
 			UiTranslate(size * 0.5, size * (0.5 + 0.03 * pressAmount))
 			drawAbilityIcon(def.icon, size * (0.52 - 0.08 * pressAmount), alpha * (1.0 - 0.06 * pressAmount))
@@ -872,7 +682,20 @@ function C.draw(_ctx, vm)
 				UiRoundedRect(size, size, radius)
 			end
 
-			if cdLeft > 0 then
+			if adminDisabled then
+				-- Dark overlay + diagonal strike-through lines
+				UiColor(0, 0, 0, 0.45)
+				UiRoundedRect(size, size, radius)
+
+				UiPush()
+				UiTranslate(size * 0.5, size * 0.5)
+				UiAlign("center middle")
+				UiColor(0.9, 0.25, 0.25, 0.75)
+				UiFont(FONT_BOLD, FONT_SIZE_30)
+				UiTextShadow(0, 0, 0, 0.75, 2.0, 0.75)
+				UiText("X")
+				UiPop()
+			elseif cdLeft > 0 then
 				local p = clamp(cdLeft / cdTotal, 0, 1)
 				if p > 0 then
 					local h = size * p
@@ -899,7 +722,7 @@ function C.draw(_ctx, vm)
 
 		UiPush()
 		UiTranslate(-keyProtrusion, size * 0.5)
-		drawSidebarKeycap(keyText, keySize, teamC, hasAbility and 1.0 or 0.55)
+		drawSidebarKeycap(keyText, keySize, teamC, (hasAbility and not adminDisabled) and 1.0 or 0.35)
 		UiPop()
 
 		UiPop()

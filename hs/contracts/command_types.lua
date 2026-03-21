@@ -10,6 +10,7 @@ T.ABILITY = "ability"
 T.TIME_SYNC = "time_sync"
 T.UPDATE_LOADOUT = "update_loadout"
 T.TEAM_JOIN = "team_join"
+T.UPDATE_ABILITIES_CONFIG = "update_abilities_config"
 T.ROSTER_SYNC = "__roster_sync"
 
 local _known = {
@@ -18,6 +19,7 @@ local _known = {
 	[T.ABILITY] = true,
 	[T.TIME_SYNC] = true,
 	[T.UPDATE_LOADOUT] = true,
+	[T.UPDATE_ABILITIES_CONFIG] = true,
 	[T.TEAM_JOIN] = true,
 	[T.ROSTER_SYNC] = true,
 }

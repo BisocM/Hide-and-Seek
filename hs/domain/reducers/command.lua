@@ -108,14 +108,40 @@ local function handleAbility(st, env, ctx)
 	end
 
 	local p = M.ensurePlayer(st, env.playerId)
-	if not p or p.team ~= HS.const.TEAM_HIDERS or p.out == true then
+	if not p or p.out == true then
 		return events
 	end
 	if st.phase ~= HS.const.PHASE_HIDING and st.phase ~= HS.const.PHASE_SEEKING then
 		return events
 	end
-	if st.settings and st.settings.hiderAbilitiesEnabled == false then
+
+	-- Per-ability config from admin menu (if present).
+	local abCfgMap = st.settings and st.settings.abilitiesConfig
+		and type(st.settings.abilitiesConfig.perAbility) == "table"
+		and st.settings.abilitiesConfig.perAbility or nil
+	local abCfg = abCfgMap and type(abCfgMap[abilityId]) == "table" and abCfgMap[abilityId] or nil
+
+	-- Check per-ability enabled flag.
+	if abCfg and abCfg.enabled == false then
 		return events
+	end
+
+	-- Team check: use per-ability config team if available, otherwise fall back to
+	-- the global hiderAbilitiesEnabled check and original hider-only restriction.
+	if abCfg and abCfg.team ~= nil then
+		local AC = HS.abilities_config
+		if AC and AC.teamAllowed then
+			if not AC.teamAllowed(abCfg.team, p.team) then
+				return events
+			end
+		end
+	else
+		if p.team ~= HS.const.TEAM_HIDERS then
+			return events
+		end
+		if st.settings and st.settings.hiderAbilitiesEnabled == false then
+			return events
+		end
 	end
 
 	local now = tonumber(ctx and ctx.now) or 0
@@ -148,7 +174,7 @@ local function handleAbility(st, env, ctx)
 		end
 	end
 
-	local cooldownSeconds = tonumber(def.cooldownSeconds) or 0
+	local cooldownSeconds = tonumber(abCfg and abCfg.cooldownSeconds or def.cooldownSeconds) or 0
 	if eventName == "use" then
 		if now < (tonumber(ab.readyAt) or 0) then
 			return events
@@ -322,6 +348,19 @@ function C.reduce(state, envelope, ctx)
 				HS.log.info("loadout config received by server", {
 					enabled = lo.enabled,
 					tools = type(lo.tools) == "table" and #lo.tools or 0,
+					from = playerId,
+				})
+			end
+		end
+		return st, events
+	end
+
+	if ctype == T.UPDATE_ABILITIES_CONFIG then
+		if type(payload.abilitiesConfig) == "table" then
+			st.settings = st.settings or {}
+			st.settings.abilitiesConfig = M.clone(payload.abilitiesConfig)
+			if HS.log and HS.log.info then
+				HS.log.info("abilities config received by server", {
 					from = playerId,
 				})
 			end

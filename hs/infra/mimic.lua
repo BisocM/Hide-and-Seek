@@ -580,10 +580,11 @@ end
 --- @return nil
 local function setPlayerHiddenSafe(pid, hidden)
 	if type(SetPlayerHidden) ~= "function" then return end
+	-- SetPlayerHidden(playerId, [hidden]) — playerId first; hidden defaults to true.
 	if hidden == false then
-		SetPlayerHidden(false, pid)
+		SetPlayerHidden(pid, false)
 	else
-		SetPlayerHidden(true, pid)
+		SetPlayerHidden(pid)
 	end
 end
 

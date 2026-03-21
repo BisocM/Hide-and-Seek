@@ -30,9 +30,9 @@ register({
 	cfg = {
 		durationSeconds = 10.0,
 		walkSpeedScale = 0.62,
-		maxShapes = 20,
-		maxVoxels = 32000,
-		maxMass = 450,
-		maxExtent = 4.5,
+		maxShapes = 40,
+		maxVoxels = 64000,
+		maxMass = 900,
+		maxExtent = 6.0,
 	},
 })

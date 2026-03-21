@@ -183,14 +183,13 @@ function P.tick(dt, ctx)
 	if vm then
 		syncSetupUiState(vm)
 
-		-- Enforce seeker map restriction: disable the map for seekers when
-		-- the "Seeker map" setting is off and the round is actively in play.
+		-- Enforce map restriction: disable the map for all players when
+		-- the "Disable map" setting is on and the round is actively in play.
 		local inPlay = vm.phase == HS.const.PHASE_HIDING or vm.phase == HS.const.PHASE_SEEKING
-		local seekerMapOff = inPlay
-			and vm.me and vm.me.team == HS.const.TEAM_SEEKERS
-			and not vm.me.spectating
-			and vm.settings and vm.settings.seekerMapEnabled ~= true
-		SetBool("game.disablemap", seekerMapOff == true)
+		local mapOff = inPlay
+			and vm.me and not vm.me.spectating
+			and vm.settings and vm.settings.mapDisabled == true
+		SetBool("game.disablemap", mapOff == true)
 
 		if HS.cli and HS.cli.spectate and HS.cli.spectate.tick then
 			HS.cli.spectate.tick(dt, ctx, vm)

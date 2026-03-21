@@ -32,7 +32,7 @@ local function defaultSettings()
 		allowHidersKillSeekers = false,
 		hiderAbilitiesEnabled = true,
 		healthRegenEnabled = true,
-		seekerMapEnabled = false,
+		mapDisabled = true,
 		loadout = { enabled = false, tools = {}, assign = {} },
 	}
 end

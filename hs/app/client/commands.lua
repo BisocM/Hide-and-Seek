@@ -176,6 +176,24 @@ function C.updateLoadout(loadout, playerId, clientTime)
 	return ok
 end
 
+--- @summary Send an update_abilities_config command to change the abilities configuration.
+--- @param config table The abilities configuration to apply
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
+function C.updateAbilitiesConfig(config, playerId, clientTime)
+	local T = HS.contracts and HS.contracts.commandTypes
+	local ok = C.send(T and T.UPDATE_ABILITIES_CONFIG or "update_abilities_config", {
+		abilitiesConfig = type(config) == "table" and config or {},
+	}, playerId, clientTime)
+	if HS.log and HS.log.debug then
+		HS.log.debug("updateAbilitiesConfig command sent", {
+			sent = ok ~= false,
+		})
+	end
+	return ok
+end
+
 --- @summary Send a team_join command to join or leave a team.
 --- @param teamId number The team ID to join (0 to leave current team)
 --- @param playerId number|nil The player ID, defaults to local player

@@ -10,5 +10,6 @@
 #include "select.lua"
 #include "input.lua"
 #include "abilities.lua"
+#include "abilities_config.lua"
 
 #include "default_settings.lua"

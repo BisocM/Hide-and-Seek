@@ -24,7 +24,7 @@ function S.defaults()
 		allowHidersKillSeekers = false,
 		hiderAbilitiesEnabled = true,
 		healthRegenEnabled = true,
-		seekerMapEnabled = false,
+		mapDisabled = true,
 	}
 end
 
@@ -122,7 +122,7 @@ function S.normalize(input, base)
 		allowHidersKillSeekers = input.allowHidersKillSeekers ~= nil and toBool(input.allowHidersKillSeekers) or base.allowHidersKillSeekers,
 		hiderAbilitiesEnabled = input.hiderAbilitiesEnabled ~= nil and toBool(input.hiderAbilitiesEnabled) or base.hiderAbilitiesEnabled,
 		healthRegenEnabled = input.healthRegenEnabled ~= nil and toBool(input.healthRegenEnabled) or base.healthRegenEnabled,
-		seekerMapEnabled = input.seekerMapEnabled ~= nil and toBool(input.seekerMapEnabled) or base.seekerMapEnabled,
+		mapDisabled = input.mapDisabled ~= nil and toBool(input.mapDisabled) or base.mapDisabled,
 	}
 
 	if out.tagOnlyMode then
@@ -183,7 +183,7 @@ function S.schema()
 				{ key = p .. "allowHidersKillSeekers", label = t("hs.settings.allowHidersKillSeekers.label"), info = t("hs.settings.allowHidersKillSeekers.info"), options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
 				{ key = p .. "hiderAbilitiesEnabled", label = t("hs.settings.hiderAbilitiesEnabled.label"), info = t("hs.settings.hiderAbilitiesEnabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 				{ key = p .. "healthRegenEnabled", label = t("hs.settings.healthRegenEnabled.label"), info = t("hs.settings.healthRegenEnabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "seekerMapEnabled", label = t("hs.settings.seekerMapEnabled.label"), info = t("hs.settings.seekerMapEnabled.info"), options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
+				{ key = p .. "mapDisabled", label = t("hs.settings.mapDisabled.label"), info = t("hs.settings.mapDisabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 			},
 		},
 	}
@@ -218,7 +218,7 @@ function S.ensureSavegameDefaults(persist)
 	ns.ensureInt("allowHidersKillSeekers", d.allowHidersKillSeekers and 1 or 0)
 	ns.ensureInt("hiderAbilitiesEnabled", d.hiderAbilitiesEnabled and 1 or 0)
 	ns.ensureInt("healthRegenEnabled", d.healthRegenEnabled and 1 or 0)
-	ns.ensureInt("seekerMapEnabled", d.seekerMapEnabled and 1 or 0)
+	ns.ensureInt("mapDisabled", d.mapDisabled and 1 or 0)
 end
 
 --- @summary Read all settings from persistent storage into a payload for match start.
@@ -246,7 +246,7 @@ function S.readHostStartPayload(persist)
 		allowHidersKillSeekers = readBool01(ns, "allowHidersKillSeekers", d.allowHidersKillSeekers),
 		hiderAbilitiesEnabled = readBool01(ns, "hiderAbilitiesEnabled", d.hiderAbilitiesEnabled),
 		healthRegenEnabled = readBool01(ns, "healthRegenEnabled", d.healthRegenEnabled),
-		seekerMapEnabled = readBool01(ns, "seekerMapEnabled", d.seekerMapEnabled),
+		mapDisabled = readBool01(ns, "mapDisabled", d.mapDisabled),
 	}
 
 	if HS.loadout and HS.loadout.readPersist then

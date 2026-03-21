@@ -79,6 +79,14 @@ I.strings = I.strings or {
 		["hs.ui.adminMenu.weaponsTitle"] = "Tools & Weapons",
 		["hs.ui.loadout.both"] = "Both",
 
+		["hs.ui.adminMenu.tabLoadout"] = "Loadout",
+		["hs.ui.adminMenu.tabAbilities"] = "Abilities",
+		["hs.ui.adminMenu.abilitiesTitle"] = "Ability Configuration",
+		["hs.ui.adminMenu.abilityEnabled"] = "Enabled",
+		["hs.ui.adminMenu.abilityTeam"] = "Team",
+		["hs.ui.adminMenu.abilityCooldown"] = "Cooldown",
+		["hs.ui.adminMenu.resetAbilities"] = "Reset defaults",
+
 		["hs.ui.settings.title"] = "GAME MODE SETTINGS",
 		["hs.ui.settings.resetDefaults"] = "Reset to defaults",
 		["hs.ui.settings.close"] = "Close",
@@ -127,8 +135,8 @@ I.strings = I.strings or {
 		["hs.settings.hiderAbilitiesEnabled.info"] = "Enable hider abilities (dash/super jump/mimic).",
 		["hs.settings.healthRegenEnabled.label"] = "Health regeneration",
 		["hs.settings.healthRegenEnabled.info"] = "Enable health regeneration for active players.",
-		["hs.settings.seekerMapEnabled.label"] = "Seeker map",
-		["hs.settings.seekerMapEnabled.info"] = "Allow seekers to open the map.",
+		["hs.settings.mapDisabled.label"] = "Disable map",
+		["hs.settings.mapDisabled.info"] = "Disable the in-game map for all players.",
 
 		["hs.ui.blind.title"] = "Seekers: WAIT",
 		["hs.ui.blind.subtitle"] = "Hiders are hiding. Time left: {time}",
@@ -217,6 +225,14 @@ I.strings = I.strings or {
 		["hs.ui.adminMenu.weaponsTitle"] = "Инструменты и оружие",
 		["hs.ui.loadout.both"] = "Обе команды",
 
+		["hs.ui.adminMenu.tabLoadout"] = "Снаряжение",
+		["hs.ui.adminMenu.tabAbilities"] = "Способности",
+		["hs.ui.adminMenu.abilitiesTitle"] = "Настройка способностей",
+		["hs.ui.adminMenu.abilityEnabled"] = "Включено",
+		["hs.ui.adminMenu.abilityTeam"] = "Команда",
+		["hs.ui.adminMenu.abilityCooldown"] = "Перезарядка",
+		["hs.ui.adminMenu.resetAbilities"] = "Сбросить",
+
 		["hs.ui.settings.title"] = "НАСТРОЙКИ РЕЖИМА",
 		["hs.ui.settings.resetDefaults"] = "Сбросить",
 		["hs.ui.settings.close"] = "Закрыть",
@@ -265,8 +281,8 @@ I.strings = I.strings or {
 		["hs.settings.hiderAbilitiesEnabled.info"] = "Включить способности прячущихся (рывок/суперпрыжок/маскировка).",
 		["hs.settings.healthRegenEnabled.label"] = "Регенерация здоровья",
 		["hs.settings.healthRegenEnabled.info"] = "Включить регенерацию здоровья для активных игроков.",
-		["hs.settings.seekerMapEnabled.label"] = "Карта искателей",
-		["hs.settings.seekerMapEnabled.info"] = "Разрешить искателям открывать карту.",
+		["hs.settings.mapDisabled.label"] = "Отключить карту",
+		["hs.settings.mapDisabled.info"] = "Отключить игровую карту для всех игроков.",
 
 		["hs.ui.blind.title"] = "Искатели: ЖДИТЕ",
 		["hs.ui.blind.subtitle"] = "Прячущиеся прячутся. Осталось: {time}",
