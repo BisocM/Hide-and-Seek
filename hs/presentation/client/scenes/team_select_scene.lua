@@ -43,6 +43,30 @@ _COUNTDOWNTIME = 3.0
 _LOCKTIME = 2.5
 
 _teamState = { time=0.0, pendingTeamSwaps = {}, stateTime = 0.0, skippedCountdown = false }
+
+local _spawnPos = nil
+
+--- @summary Get a spawn point position to use as camera anchor.
+--- @return table|nil A position vector inside the playable area, or nil
+local function getSpawnPos()
+	if _spawnPos then return _spawnPos end
+	if type(FindLocations) ~= "function" or type(GetLocationTransform) ~= "function" then
+		return nil
+	end
+
+	local tags = { "playerspawn", "teamspawn", "spectatorspawn" }
+	for t = 1, #tags do
+		local locs = FindLocations(tags[t], true)
+		if type(locs) == "table" and #locs > 0 then
+			local ok, tr = pcall(GetLocationTransform, locs[1])
+			if ok and type(tr) == "table" and type(tr.pos) == "table" then
+				_spawnPos = tr.pos
+				return _spawnPos
+			end
+		end
+	end
+	return nil
+end
 client._teamState = { stateTime = 0.0, prevState = _WAITING }
 
 --- @return table|nil The shared team state table, or nil if unavailable
@@ -278,6 +302,7 @@ function teamsTick(dt)
 
     if shared._teamState.state == _DONE and _teamState.skippedCountdown then
         _teamState.skippedCountdown = false
+
         return true
     end
 
@@ -293,6 +318,7 @@ function teamsTick(dt)
         if _teamState.stateTime > _LOCKTIME then
             shared._teamState.state = _DONE
             _teamState.stateTime = 0.0
+    
             PostEvent("teamsupdated", teamsGetPlayerTeamsList(), teamsGetPlayerColorsList())
             return true
         end
@@ -333,18 +359,26 @@ function teamsDraw(dt)
     end
 
     _teamState.time = _teamState.time + dt
-    local cam = VecScale(Vec(math.sin(_teamState.time*0.025), 1.0, math.cos(_teamState.time*0.025)), 50.0)
-    SetCameraTransform(Transform(cam, QuatLookAt(cam, Vec())))
-	SetCameraDof(0, 0)
+
+    local sp = getSpawnPos()
+    if sp then
+        local angle = _teamState.time * 0.025
+        local camPos = Vec(sp[1], sp[2] + 1.7, sp[3])
+        local lookAt = Vec(
+            sp[1] + math.sin(angle) * 10,
+            sp[2] + 1.2,
+            sp[3] + math.cos(angle) * 10
+        )
+        SetCameraTransform(Transform(camPos, QuatLookAt(camPos, lookAt)))
+    else
+        local cam = VecScale(Vec(math.sin(_teamState.time*0.025), 1.0, math.cos(_teamState.time*0.025)), 50.0)
+        SetCameraTransform(Transform(cam, QuatLookAt(cam, Vec())))
+    end
+    SetCameraDof(0, 0)
 
     UiMakeInteractive()
     SetBool("game.disablemap", true)
 
-    UiPush()
-        UiAlign("left top")
-        UiColor(0, 0, 0, 1)
-        UiRect(UiWidth(), UiHeight())
-    UiPop()
 
     local teamCount = #st.teams
 
