@@ -1,0 +1,23 @@
+[
+	"GetPlayerRigTransform",
+	"EnablePlayerDamage",
+	"EnablePlayerInput",
+	"SetPlayerTransformEx",
+	"GetPlayerTransformEx",
+	"InputLastKey",
+	"SetCameraOffset",
+	"SetToolActive",
+	"GetToolActive",
+	"SpawnPrefab",
+	"GetTagString",
+	"SetTagString",
+	"QuerySphere",
+	"MakeBodyDynamic",
+	"DriveVehicleTo",
+	"UiTextButton_",
+	"UiImageButton_",
+	"SoundPlay",
+	"SoundLoop",
+	"RespawnPlayerAtLocation",
+	"GetPlayerGround"
+]

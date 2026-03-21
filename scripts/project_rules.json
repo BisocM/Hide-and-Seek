@@ -1,0 +1,76 @@
+{
+	"src_root": "hs",
+
+	"layer_boundaries": [
+		{
+			"dir": "domain",
+			"deny_patterns": ["GetPlayer|SetPlayer|RespawnPlayer|DisablePlayer|ClientCall|ServerCall|QueryRaycast|GetEvent|GetTime\\("],
+			"label": "No Teardown API calls in domain layer"
+		},
+		{
+			"dir": "app",
+			"deny_patterns": ["Ui[A-Z]|Particle|SpawnParticle"],
+			"label": "No render globals in app layer"
+		},
+		{
+			"dir": "presentation",
+			"deny_patterns": ["HS\\.domain\\."],
+			"label": "No direct HS.domain.* calls from presentation layer"
+		}
+	],
+
+	"symbol_confinement": [
+		{
+			"pattern": "ServerCall\\(",
+			"allowed_files": ["core/engine.lua"],
+			"label": "ServerCall confined to core/engine.lua"
+		},
+		{
+			"pattern": "shared\\.hs\\s*=",
+			"allowed_files": ["infra/snapshot_writer.lua"],
+			"label": "shared.hs writes confined to infra/snapshot_writer.lua"
+		}
+	],
+
+	"required_patterns": [
+		{
+			"file": "infra/adapters/net/server_handlers.lua",
+			"pattern": "function server\\.hs_command",
+			"label": "Canonical server.hs_command endpoint present"
+		},
+		{
+			"file": "infra/adapters/net/client_handlers.lua",
+			"pattern": "function client\\.hs_event",
+			"label": "Client event ingress present"
+		},
+		{
+			"file": "infra/events.lua",
+			"pattern": "validate\\.eventEnvelope",
+			"label": "Infra event emitter validates envelopes"
+		},
+		{
+			"file": "domain/reducers/command.lua",
+			"pattern": "hs\\.toast\\.needPlayersPerTeam",
+			"label": "Start match readiness gate present"
+		},
+		{
+			"file": "domain/reducers/tick.lua",
+			"pattern": "seekerGraceEndsAt",
+			"label": "Seeker grace is enforced"
+		}
+	],
+
+	"forbidden_patterns": [
+		{
+			"pattern": "server\\.hs_start|server\\.hs_requestTag|server\\.hs_useAbility|server\\.hs_triggerSuperjump|server\\.hs_ability|server\\.hs_timeSync|server\\.hs_updateLoadout|server\\._teamsJoinTeam",
+			"label": "No legacy/compat RPC mentions"
+		}
+	],
+
+	"rpc_endpoints": {
+		"pattern": "^function\\s+server\\.hs_",
+		"allowed_file": "infra/adapters/net/server_handlers.lua",
+		"allowed_names": ["server.hs_command"],
+		"label": "Only allowed RPC endpoints are defined"
+	}
+}

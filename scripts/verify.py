@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Master verification runner — executes all HS checks in sequence.
+"""Master verification runner — executes all checks in sequence.
 
 Checks run:
-  1. check_deprecated_api.py — no deprecated Teardown API calls allowed.
-  2. check_annotations.py   — type hints + doc summaries on all functions.
-  3. check_architecture.py  — layer boundary enforcement.
-  4. check_line_limits.py   — max 1000 lines per file.
-  5. teardown_pp.py         — preprocessor flatten (validates #include chain resolves).
-  6. check_luals.py         — lua-language-server --check (zero warnings required).
+  1. check_teardown.py    — Teardown API lint (deprecated, arg-order, pcall, globals, unreachable).
+  2. check_project.py     — project-specific rules (layers, confinement, infrastructure).
+  3. check_annotations.py — type hints + doc summaries on all functions.
+  4. check_line_limits.py — max 1000 lines per file.
+  5. teardown_pp.py       — preprocessor flatten (validates #include chain resolves).
+  6. check_luals.py       — lua-language-server --check (zero warnings required).
 
 Exits non-zero if any check fails.
 """
@@ -34,9 +34,9 @@ def main() -> int:
 	python = sys.executable
 
 	checks = [
-		("Deprecated API Check (no deprecated Teardown calls)", [python, os.path.join(scripts_dir, "check_deprecated_api.py")]),
+		("Teardown API Lint (deprecated, arg-order, pcall, globals)", [python, os.path.join(scripts_dir, "check_teardown.py")]),
+		("Project Rules (layers, confinement, infrastructure)", [python, os.path.join(scripts_dir, "check_project.py")]),
 		("Annotation Check (type hints + summaries)", [python, os.path.join(scripts_dir, "check_annotations.py")]),
-		("Architecture Audit (layer boundaries)", [python, os.path.join(scripts_dir, "check_architecture.py")]),
 		("Line Limit Check (max 1000 lines)", [python, os.path.join(scripts_dir, "check_line_limits.py")]),
 		("Preprocessor Flatten (include chain)", [
 			python,
