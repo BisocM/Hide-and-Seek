@@ -233,7 +233,7 @@ end
 --- @param base table|nil The base loadout to merge against
 --- @return table Normalized loadout with enabled, infiniteAmmo, tools, and assign fields
 function L.normalize(input, base)
-	base = base or { enabled = false, infiniteAmmo = true, tools = {}, assign = {} }
+	base = base or { enabled = false, infiniteAmmo = false, tools = {}, assign = {} }
 	input = input or {}
 
 	local function boolField(field, default)
@@ -244,7 +244,7 @@ function L.normalize(input, base)
 
 	local out = {
 		enabled = (input.enabled == true) or (base.enabled == true and input.enabled ~= false),
-		infiniteAmmo = boolField("infiniteAmmo", true),
+		infiniteAmmo = boolField("infiniteAmmo", false),
 		tools = {},
 		assign = {},
 	}
@@ -288,7 +288,7 @@ function L.readPersist(persist, opts)
 	local ns = P.ns(L.savePrefix())
 	local enabled = (ns.getInt("enabled", 0) or 0) == 1
 	local infiniteAmmoRaw = ns.getInt("infiniteAmmo", -1)
-	local infiniteAmmo = (infiniteAmmoRaw == -1) and true or (infiniteAmmoRaw == 1)
+	local infiniteAmmo = (infiniteAmmoRaw == -1) and false or (infiniteAmmoRaw == 1)
 
 	local tools = decodeCsv(ns.getString("tools", ""))
 	if #tools == 0 and discoverIfMissing then

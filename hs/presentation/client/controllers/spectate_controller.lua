@@ -88,6 +88,41 @@ local function pickRandomCandidate(candidates)
 	return pool[1]
 end
 
+--- @param candidates table Array of candidate player IDs (may contain 0s)
+--- @return table Array of non-zero player IDs
+local function compactCandidates(candidates)
+	local pool = {}
+	for i = 1, #candidates do
+		local pid = tonumber(candidates[i]) or 0
+		if pid ~= 0 then
+			pool[#pool + 1] = pid
+		end
+	end
+	return pool
+end
+
+--- @param ctx table The tick context with cache
+--- @param vm table The match view model
+--- @return table The sorted pool of spectatable player IDs (cached on ctx)
+local function buildPool(ctx, vm)
+	local localId = tonumber(vm.me.id) or 0
+	local localTeam = tonumber(vm.me.team) or 0
+
+	local preferTeamOnly = (localTeam == HS.const.TEAM_SEEKERS or localTeam == HS.const.TEAM_HIDERS)
+	local candidates = preferTeamOnly and fillCandidates(ctx, vm, localTeam) or fillAnyCandidates(ctx, vm)
+	removeCandidate(candidates, localId)
+	local pool = compactCandidates(candidates)
+
+	-- If no teammate is alive, fallback to any active player (typically enemy team).
+	if #pool == 0 and preferTeamOnly then
+		candidates = fillAnyCandidates(ctx, vm)
+		removeCandidate(candidates, localId)
+		pool = compactCandidates(candidates)
+	end
+
+	return pool
+end
+
 --- @param ctx table The tick context with cache
 --- @param vm table The match view model
 --- @return number The chosen spectate target player ID, or 0
@@ -98,39 +133,49 @@ local function chooseTarget(ctx, vm)
 	local st = ctx.cache._spectateState or {}
 	ctx.cache._spectateState = st
 
-	local localId = tonumber(vm.me.id) or 0
-	local localTeam = tonumber(vm.me.team) or 0
-
-	local preferTeamOnly = (localTeam == HS.const.TEAM_SEEKERS or localTeam == HS.const.TEAM_HIDERS)
-	local candidates = preferTeamOnly and fillCandidates(ctx, vm, localTeam) or fillAnyCandidates(ctx, vm)
-
-	removeCandidate(candidates, localId)
+	local pool = buildPool(ctx, vm)
+	st._pool = pool
 
 	local target = tonumber(st.targetId) or 0
 	local valid = false
-	if target ~= 0 then
-		for i = 1, #candidates do
-			if candidates[i] == target then
-				valid = true
-				break
-			end
+	for i = 1, #pool do
+		if pool[i] == target then
+			valid = true
+			break
 		end
 	end
 
 	if not valid then
-		target = pickRandomCandidate(candidates)
-	end
-
-	-- If no teammate is alive, fallback to any active player (typically enemy team).
-	if target == 0 and preferTeamOnly then
-		candidates = fillAnyCandidates(ctx, vm)
-		removeCandidate(candidates, localId)
-		target = pickRandomCandidate(candidates)
+		target = (#pool > 0) and pool[1] or 0
 	end
 
 	st.targetId = target
-	st.localTeam = localTeam
+	st.localTeam = tonumber(vm.me.team) or 0
 	return target
+end
+
+--- @param ctx table The tick context with cache
+--- @param delta number +1 for next, -1 for previous
+--- @return nil
+local function cycleTarget(ctx, delta)
+	local st = ctx.cache._spectateState
+	if not st then return end
+	local pool = st._pool
+	if type(pool) ~= "table" or #pool < 2 then return end
+
+	local current = tonumber(st.targetId) or 0
+	local idx = 0
+	for i = 1, #pool do
+		if pool[i] == current then
+			idx = i
+			break
+		end
+	end
+
+	idx = idx + delta
+	if idx > #pool then idx = 1 end
+	if idx < 1 then idx = #pool end
+	st.targetId = pool[idx]
 end
 
 --- @param vm table|nil The match view model
@@ -146,7 +191,7 @@ end
 function S.init()
 end
 
---- @summary Update spectate target selection each frame.
+--- @summary Update spectate target selection each frame and handle cycling input.
 --- @param _dt number Delta time since last tick
 --- @param ctx table The tick context with cache
 --- @param vm table|nil The match view model
@@ -164,6 +209,21 @@ function S.tick(_dt, ctx, vm)
 	end
 
 	chooseTarget(ctx, vm)
+
+	-- Cycle target on scroll wheel or left/right input.
+	if type(InputPressed) == "function" then
+		if InputPressed("scrollup") or InputPressed("left") then
+			cycleTarget(ctx, -1)
+		elseif InputPressed("scrolldown") or InputPressed("right") then
+			cycleTarget(ctx, 1)
+		end
+	end
+	if type(InputValue) == "function" then
+		local scroll = InputValue("mousewheel")
+		if type(scroll) == "number" and math.abs(scroll) > 0.5 then
+			cycleTarget(ctx, scroll > 0 and -1 or 1)
+		end
+	end
 end
 
 --- @summary Apply the spectate camera following the target player.
@@ -308,4 +368,16 @@ function S.draw(ctx, vm)
 	end
 
 	UiPop()
+
+	-- Show cycle hint when there are multiple targets.
+	local pool = st._pool
+	if type(pool) == "table" and #pool >= 2 then
+		UiPush()
+		UiAlign("center middle")
+		UiFont("regular.ttf", FONT_SIZE_14 or 14)
+		UiColor(1, 1, 1, 0.5)
+		UiTranslate(UiCenter(), UiHeight() - marginBottom - h - 10)
+		UiText(HS.t("hs.ui.spectating.cycleHint"))
+		UiPop()
+	end
 end

@@ -283,7 +283,7 @@ function T.reduce(state, tickInput, ctx)
 
 		if setupState == "countdown" and setupEndsAt > 0 and now >= setupEndsAt then
 			st.setupState = "locked"
-			st.setupEndsAt = now + 2.5
+			st.setupEndsAt = now + (HS.const.SETUP_LOCK_SECONDS or 2.5)
 			return st, events
 		end
 

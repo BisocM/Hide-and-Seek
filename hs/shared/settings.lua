@@ -97,12 +97,21 @@ function S.normalize(input, base)
 	base = base or S.defaults()
 	input = input or {}
 
+	--- Use input value when present, otherwise fall back to base.
+	--- Plain `x ~= nil and toBool(x) or base` is broken in Lua because
+	--- `and` binds tighter than `or`: when toBool returns false the `or`
+	--- branch fires, silently discarding the "off" value.
+	local function boolField(key)
+		if input[key] ~= nil then return toBool(input[key]) end
+		return base[key] == true
+	end
+
 	local out = {
 		hideSeconds = clamp(input.hideSeconds ~= nil and input.hideSeconds or base.hideSeconds, 20, 180),
 		seekSeconds = clamp(input.seekSeconds ~= nil and input.seekSeconds or base.seekSeconds, 5 * 60, 1800),
 		intermissionSeconds = clamp(input.intermissionSeconds ~= nil and input.intermissionSeconds or base.intermissionSeconds, 10, 60),
 		roundsToPlay = clamp(input.roundsToPlay ~= nil and input.roundsToPlay or base.roundsToPlay, 0, 100),
-		infectionMode = input.infectionMode ~= nil and toBool(input.infectionMode) or base.infectionMode,
+		infectionMode = boolField("infectionMode"),
 		teamRotation = (function()
 			local r = input.teamRotation
 			if r == nil then
@@ -117,12 +126,12 @@ function S.normalize(input, base)
 		maxTeamDiff = clamp(input.maxTeamDiff ~= nil and input.maxTeamDiff or base.maxTeamDiff, 0, 10),
 		seekerGraceSeconds = clamp(input.seekerGraceSeconds ~= nil and input.seekerGraceSeconds or base.seekerGraceSeconds, 5, 20),
 		tagRangeMeters = clamp(input.tagRangeMeters ~= nil and input.tagRangeMeters or base.tagRangeMeters, 1.0, 20.0),
-		taggingEnabled = input.taggingEnabled ~= nil and toBool(input.taggingEnabled) or base.taggingEnabled,
-		tagOnlyMode = input.tagOnlyMode ~= nil and toBool(input.tagOnlyMode) or base.tagOnlyMode,
-		allowHidersKillSeekers = input.allowHidersKillSeekers ~= nil and toBool(input.allowHidersKillSeekers) or base.allowHidersKillSeekers,
-		hiderAbilitiesEnabled = input.hiderAbilitiesEnabled ~= nil and toBool(input.hiderAbilitiesEnabled) or base.hiderAbilitiesEnabled,
-		healthRegenEnabled = input.healthRegenEnabled ~= nil and toBool(input.healthRegenEnabled) or base.healthRegenEnabled,
-		mapDisabled = input.mapDisabled ~= nil and toBool(input.mapDisabled) or base.mapDisabled,
+		taggingEnabled = boolField("taggingEnabled"),
+		tagOnlyMode = boolField("tagOnlyMode"),
+		allowHidersKillSeekers = boolField("allowHidersKillSeekers"),
+		hiderAbilitiesEnabled = boolField("hiderAbilitiesEnabled"),
+		healthRegenEnabled = boolField("healthRegenEnabled"),
+		mapDisabled = boolField("mapDisabled"),
 	}
 
 	if out.tagOnlyMode then
@@ -150,45 +159,63 @@ function S.schema()
 
 	local p = S.savePrefix
 	local t = HS and HS.t or function(key) return tostring(key) end
+	local d = S.defaults()
 	S._schema = {
 		{
 			title = t("hs.settings.group.round"),
 			items = {
-				{ key = p .. "hideSeconds", label = t("hs.settings.hideSeconds.label"), info = t("hs.settings.hideSeconds.info"), options = { { label = "00:20", value = 20 }, { label = "00:30", value = 30 }, { label = "00:45", value = 45 }, { label = "01:00", value = 60 }, { label = "01:15", value = 75 }, { label = "01:30", value = 90 } } },
-				{ key = p .. "seekSeconds", label = t("hs.settings.seekSeconds.label"), info = t("hs.settings.seekSeconds.info"), options = { { label = "05:00", value = 300 }, { label = "07:00", value = 420 }, { label = "10:00", value = 600 }, { label = "12:00", value = 720 }, { label = "15:00", value = 900 }, { label = "20:00", value = 1200 } } },
-				{ key = p .. "intermissionSeconds", label = t("hs.settings.intermissionSeconds.label"), info = t("hs.settings.intermissionSeconds.info"), options = { { label = "00:10", value = 10 }, { label = "00:15", value = 15 }, { label = "00:20", value = 20 }, { label = "00:30", value = 30 } } },
-				{ key = p .. "roundsToPlay", label = t("hs.settings.roundsToPlay.label"), info = t("hs.settings.roundsToPlay.info"), options = { { label = t("hs.common.infinite"), value = 0 }, { label = "3", value = 3 }, { label = "5", value = 5 }, { label = "7", value = 7 }, { label = "10", value = 10 } } },
+				{ key = p .. "hideSeconds", label = t("hs.settings.hideSeconds.label"), info = t("hs.settings.hideSeconds.info"), default = d.hideSeconds, options = { { label = "00:20", value = 20 }, { label = "00:30", value = 30 }, { label = "00:45", value = 45 }, { label = "01:00", value = 60 }, { label = "01:15", value = 75 }, { label = "01:30", value = 90 } } },
+				{ key = p .. "seekSeconds", label = t("hs.settings.seekSeconds.label"), info = t("hs.settings.seekSeconds.info"), default = d.seekSeconds, options = { { label = "05:00", value = 300 }, { label = "07:00", value = 420 }, { label = "10:00", value = 600 }, { label = "12:00", value = 720 }, { label = "15:00", value = 900 }, { label = "20:00", value = 1200 } } },
+				{ key = p .. "intermissionSeconds", label = t("hs.settings.intermissionSeconds.label"), info = t("hs.settings.intermissionSeconds.info"), default = d.intermissionSeconds, options = { { label = "00:10", value = 10 }, { label = "00:15", value = 15 }, { label = "00:20", value = 20 }, { label = "00:30", value = 30 } } },
+				{ key = p .. "roundsToPlay", label = t("hs.settings.roundsToPlay.label"), info = t("hs.settings.roundsToPlay.info"), default = d.roundsToPlay, options = { { label = t("hs.common.infinite"), value = 0 }, { label = "3", value = 3 }, { label = "5", value = 5 }, { label = "7", value = 7 }, { label = "10", value = 10 } } },
 			},
 		},
 		{
 			title = t("hs.settings.group.teams"),
 			items = {
-				{ key = p .. "infectionMode", label = t("hs.settings.infectionMode.label"), info = t("hs.settings.infectionMode.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "teamRotation", label = t("hs.settings.teamRotation.label"), info = t("hs.settings.teamRotation.info"), options = { { label = t("hs.settings.teamRotation.swap"), value = 1 }, { label = t("hs.settings.teamRotation.shuffle"), value = 2 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "maxTeamDiff", label = t("hs.settings.maxTeamDiff.label"), info = t("hs.settings.maxTeamDiff.info"), options = { { label = "0", value = 0 }, { label = "1", value = 1 }, { label = "2", value = 2 }, { label = "3", value = 3 } } },
+				{ key = p .. "infectionMode", label = t("hs.settings.infectionMode.label"), info = t("hs.settings.infectionMode.info"), default = d.infectionMode and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "teamRotation", label = t("hs.settings.teamRotation.label"), info = t("hs.settings.teamRotation.info"), default = (d.teamRotation == "shuffle" and 2 or (d.teamRotation == "none" and 0 or 1)), options = { { label = t("hs.settings.teamRotation.swap"), value = 1 }, { label = t("hs.settings.teamRotation.shuffle"), value = 2 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "maxTeamDiff", label = t("hs.settings.maxTeamDiff.label"), info = t("hs.settings.maxTeamDiff.info"), default = d.maxTeamDiff, options = { { label = "0", value = 0 }, { label = "1", value = 1 }, { label = "2", value = 2 }, { label = "3", value = 3 } } },
 			},
 		},
 		{
 			title = t("hs.settings.group.tagging"),
 			items = {
-				{ key = p .. "taggingEnabled", label = t("hs.settings.taggingEnabled.label"), info = t("hs.settings.taggingEnabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "tagOnlyMode", label = t("hs.settings.tagOnlyMode.label"), info = t("hs.settings.tagOnlyMode.info"), options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
-				{ key = p .. "tagRangeMeters", label = t("hs.settings.tagRangeMeters.label"), info = t("hs.settings.tagRangeMeters.info"), options = { { label = "3m", value = 3.0 }, { label = "4m", value = 4.0 }, { label = "5m", value = 5.0 }, { label = "6m", value = 6.0 } } },
+				{ key = p .. "taggingEnabled", label = t("hs.settings.taggingEnabled.label"), info = t("hs.settings.taggingEnabled.info"), default = d.taggingEnabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "tagOnlyMode", label = t("hs.settings.tagOnlyMode.label"), info = t("hs.settings.tagOnlyMode.info"), default = d.tagOnlyMode and 1 or 0, options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
+				{ key = p .. "tagRangeMeters", label = t("hs.settings.tagRangeMeters.label"), info = t("hs.settings.tagRangeMeters.info"), default = d.tagRangeMeters, options = { { label = "3m", value = 3.0 }, { label = "4m", value = 4.0 }, { label = "5m", value = 5.0 }, { label = "6m", value = 6.0 } } },
 			},
 		},
 		{
 			title = t("hs.settings.group.gameplay"),
 			items = {
-				{ key = p .. "seekerGraceSeconds", label = t("hs.settings.seekerGraceSeconds.label"), info = t("hs.settings.seekerGraceSeconds.info"), options = { { label = "5s", value = 5 }, { label = "7s", value = 7 }, { label = "10s", value = 10 } } },
-				{ key = p .. "allowHidersKillSeekers", label = t("hs.settings.allowHidersKillSeekers.label"), info = t("hs.settings.allowHidersKillSeekers.info"), options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
-				{ key = p .. "hiderAbilitiesEnabled", label = t("hs.settings.hiderAbilitiesEnabled.label"), info = t("hs.settings.hiderAbilitiesEnabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "healthRegenEnabled", label = t("hs.settings.healthRegenEnabled.label"), info = t("hs.settings.healthRegenEnabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
-				{ key = p .. "mapDisabled", label = t("hs.settings.mapDisabled.label"), info = t("hs.settings.mapDisabled.info"), options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "seekerGraceSeconds", label = t("hs.settings.seekerGraceSeconds.label"), info = t("hs.settings.seekerGraceSeconds.info"), default = d.seekerGraceSeconds, options = { { label = "5s", value = 5 }, { label = "7s", value = 7 }, { label = "10s", value = 10 } } },
+				{ key = p .. "allowHidersKillSeekers", label = t("hs.settings.allowHidersKillSeekers.label"), info = t("hs.settings.allowHidersKillSeekers.info"), default = d.allowHidersKillSeekers and 1 or 0, options = { { label = t("hs.common.off"), value = 0 }, { label = t("hs.common.on"), value = 1 } } },
+				{ key = p .. "hiderAbilitiesEnabled", label = t("hs.settings.hiderAbilitiesEnabled.label"), info = t("hs.settings.hiderAbilitiesEnabled.info"), default = d.hiderAbilitiesEnabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "healthRegenEnabled", label = t("hs.settings.healthRegenEnabled.label"), info = t("hs.settings.healthRegenEnabled.info"), default = d.healthRegenEnabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "mapDisabled", label = t("hs.settings.mapDisabled.label"), info = t("hs.settings.mapDisabled.info"), default = d.mapDisabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 			},
 		},
 	}
 	S._schemaLang = lang
 	return S._schema
+end
+
+--- @summary Find the 1-based option index whose value matches the item's default.
+--- @param item table A schema item with options and default fields
+--- @return number The matching index, or 1 as fallback
+function S.defaultIndex(item)
+	local options = item and item.options
+	local def = item and item.default
+	if type(options) ~= "table" or def == nil then
+		return 1
+	end
+	for i = 1, #options do
+		if options[i].value == def then
+			return i
+		end
+	end
+	return 1
 end
 
 --- @summary Write default settings values into persistent storage for any missing keys.

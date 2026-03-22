@@ -62,10 +62,15 @@ local function moveToSpectator(state, playerId)
 	if HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
 		HS.infra.mimic.stop(state, playerId, "to_spectator")
 	end
+	-- Respawn underground so the body is invisible to other players.
+	-- The spectator camera system handles what the spectator actually sees.
 	local cur = GetPlayerTransform(playerId)
-	local spawns = state and state.spawns and state.spawns.spectators or nil
-	local tr = pickDeterministicSpawn(spawns, playerId, state and state.round or 0) or cur
-	respawnAt(tr, playerId, 1.0)
+	local pos = cur and cur.pos or Vec(0, 0, 0)
+	local underground = Transform(Vec(pos[1], -200, pos[3]), QuatEuler(0, 0, 0))
+	respawnAt(underground, playerId, 1.0)
+	if type(DisablePlayerDamage) == "function" then
+		DisablePlayerDamage(playerId)
+	end
 	DisablePlayerInput(playerId)
 	SetPlayerWalkingSpeed(0.0, playerId)
 	SetPlayerCrouchSpeedScale(0.01, playerId)
@@ -80,6 +85,9 @@ end
 --- @return nil
 local function lockSpectator(playerId)
 	if not isValid(playerId) then return end
+	if type(DisablePlayerDamage) == "function" then
+		DisablePlayerDamage(playerId)
+	end
 	DisablePlayerInput(playerId)
 	SetPlayerWalkingSpeed(0.0, playerId)
 	SetPlayerCrouchSpeedScale(0.01, playerId)
@@ -321,6 +329,39 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 				runSuperjump(state, pid)
 			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop") and ev == "use" then
 				runMimic(state, pid, p)
+			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.radar) or "radar") and ev == "use" then
+				if isValid(pid) then
+					local seekerTr = GetPlayerTransform(pid)
+					local seekerPos = (type(seekerTr) == "table") and seekerTr.pos or nil
+					if type(seekerPos) == "table" then
+						local closest = math.huge
+						for _, hid in ipairs(HS.domain.model.sortedPlayerIds(state)) do
+							local hp = state.players[hid]
+							if hp and hp.team == HS.const.TEAM_HIDERS and hp.out ~= true and hid ~= pid and isValid(hid) then
+								local hTr = GetPlayerTransform(hid)
+								if type(hTr) == "table" and type(hTr.pos) == "table" then
+									local dist = VecLength(VecSub(hTr.pos, seekerPos))
+									if dist < closest then
+										closest = dist
+									end
+								end
+							end
+						end
+						local toastKey, toastParams
+						if closest < math.huge then
+							toastKey = "hs.toast.radarPing"
+							toastParams = { distance = tostring(math.floor(closest + 0.5)) }
+						else
+							toastKey = "hs.toast.radarNoTarget"
+						end
+						if HS.infra and HS.infra.events and HS.infra.events.emit then
+							local toastEv = HS.domain.events.clientToast({ key = toastKey, params = toastParams }, 3.0, toastParams, pid)
+							if toastEv then
+								HS.infra.events.emit(tonumber(toastEv.target) or 0, toastEv.type, toastEv.payload)
+							end
+						end
+					end
+				end
 			end
 		end
 	elseif t == HS.domain.events.SRV_ROUND_STARTED then
@@ -382,7 +423,15 @@ function F.syncState(state, prevState, _frameNow)
 						end
 					end
 
-					local sj = F._cache.superjump[pid]
+					-- Invisibility: hide player while ability is armed.
+				local invisId = (HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility"
+				local invisAb = type(p.abilities) == "table" and p.abilities[invisId] or nil
+				local invisArmed = invisAb and (tonumber(invisAb.armedUntil) or 0) > frameNow
+				if invisArmed and type(SetPlayerHidden) == "function" then
+					SetPlayerHidden(pid)
+				end
+
+				local sj = F._cache.superjump[pid]
 					if type(sj) == "table" then
 						local untilAt = tonumber(sj.untilAt) or 0
 						if frameNow <= untilAt then

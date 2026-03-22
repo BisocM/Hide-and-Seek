@@ -380,7 +380,15 @@ function R.init()
 		HS.infra.snapshot.reset()
 	end
 
-	local defaults = (HS.settings and HS.settings.defaults and HS.settings.defaults()) or {}
+	-- Load the host's saved settings from the registry so that team balance
+	-- and other rules are correct during team selection (before Start).
+	-- The host IS the server, so the registry has the right values.
+	local defaults
+	if HS.settings and HS.settings.readHostStartPayload then
+		defaults = HS.settings.readHostStartPayload(HS.persist)
+	else
+		defaults = (HS.settings and HS.settings.defaults and HS.settings.defaults()) or {}
+	end
 	local spawns = (HS.infra and HS.infra.world and HS.infra.world.collectSpawns and HS.infra.world.collectSpawns()) or {
 		seekers = {},
 		hiders = {},
@@ -418,6 +426,19 @@ function R.tick(dt)
 	if type(st) ~= "table" then return end
 
 	local frameNow = now()
+
+	-- During setup, sync host's settings directly from registry so clients
+	-- see changes in real time (e.g. maxTeamDiff). The host IS the server.
+	if tostring(st.phase or "") == HS.const.PHASE_SETUP
+		and HS.settings and HS.settings.readHostStartPayload
+		and HS.settings.normalize
+	then
+		st.settings = HS.settings.normalize(
+			HS.settings.readHostStartPayload(HS.persist),
+			st.settings
+		)
+	end
+
 	local prevState = HS.domain.model.clone(st)
 	local events = {}
 

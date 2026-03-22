@@ -269,12 +269,14 @@ function _drawSettings(settings)
 	UiTranslate(-105 - 10,0)
 
 	if uiDrawSecondaryButton(hsT("hs.ui.settings.resetDefaults"), 210) then
+		local defaultIndex = (HS.settings and HS.settings.defaultIndex) or function() return 1 end
 		for i = 1, #settings do
 			local group = settings[i]
 			for j = 1, #group.items do
 				local item = group.items[j]
-				SetInt(item.key..".index", 1)
-				SetString(item.key, item.options[1].value)
+				local idx = defaultIndex(item)
+				SetInt(item.key..".index", idx)
+				SetString(item.key, item.options[idx].value)
 			end
 		end
 	end

@@ -260,7 +260,6 @@ function L.tick(state)
 
 			-- === WEAPON RESTRICTION ENFORCEMENT (per-player SetToolEnabled) ===
 			if enabled then
-				local needsForceSwitch = false
 				for j = 1, #tools do
 					local toolId = tostring(tools[j] or "")
 					if toolId ~= "" then
@@ -268,51 +267,56 @@ function L.tick(state)
 						local cacheKey = playerCacheKey(pid, toolId)
 						local prev = cache.playerToolState[cacheKey]
 
-						if prev == nil or prev ~= shouldAllow then
-							safeSetToolEnabled(toolId, shouldAllow, pid)
-							cache.playerToolState[cacheKey] = shouldAllow
-
-							-- A tool was just disabled — player may still be holding it
-							if not shouldAllow then
-								needsForceSwitch = true
+						if shouldAllow then
+							-- ALLOW path: cached — only call API on state change
+							if prev ~= true then
+								safeSetToolEnabled(toolId, true, pid)
+								cache.playerToolState[cacheKey] = true
+								if prev ~= nil then
+									logInfo("loadout tool toggled", {
+										pid = pid, team = teamLabel(team),
+										tool = toolId, allowed = true,
+										assign = ASSIGN_LABELS[assignFor(loadout, toolId)] or "?",
+									})
+								else
+									log("loadout tool initial set", {
+										pid = pid, team = teamLabel(team),
+										tool = toolId, allowed = true,
+									})
+								end
 							end
-
-							if prev ~= nil then
-								logInfo("loadout tool toggled", {
-									pid = pid,
-									team = teamLabel(team),
-									tool = toolId,
-									allowed = shouldAllow,
-									assign = ASSIGN_LABELS[assignFor(loadout, toolId)] or "?",
-								})
-							else
-								log("loadout tool initial set", {
-									pid = pid,
-									team = teamLabel(team),
-									tool = toolId,
-									allowed = shouldAllow,
-								})
+						else
+							-- DENY path: cached, but also write the global
+							-- registry key to counter any mod that uses SetBool
+							-- to force-enable their tools at init time.
+							if prev ~= false then
+								safeSetToolEnabled(toolId, false, pid)
+								if type(SetBool) == "function" then
+									SetBool("game.tool." .. toolId .. ".enabled", false)
+								end
+								cache.playerToolState[cacheKey] = false
+								if prev ~= nil then
+									logInfo("loadout tool toggled", {
+										pid = pid, team = teamLabel(team),
+										tool = toolId, allowed = false,
+										assign = ASSIGN_LABELS[assignFor(loadout, toolId)] or "?",
+									})
+								else
+									log("loadout tool initial set", {
+										pid = pid, team = teamLabel(team),
+										tool = toolId, allowed = false,
+									})
+								end
 							end
 						end
 					end
 				end
 
-				-- Always check if the player is holding a disallowed tool and
-				-- force-switch them off it. This catches:
-				--   1) Tools just disabled above (needsForceSwitch)
-				--   2) Players who somehow re-equipped a disabled tool
-				--   3) Players who joined mid-enforcement with a disallowed tool
+				-- Force-switch every frame if holding a disallowed tool
 				local cur = safeGetPlayerTool(pid)
 				if cur ~= "" and cur ~= "none" and not allowedFor(loadout, cur, team, spectating) then
 					local fallback = firstAllowedTool(loadout, team, spectating)
-					-- "none" is the Teardown API value to unequip all tools
 					if fallback == "" then fallback = "none" end
-					log("loadout force-switching held tool", {
-						pid = pid,
-						team = teamLabel(team),
-						from = cur,
-						to = fallback,
-					})
 					safeSetPlayerTool(pid, fallback)
 				end
 			end

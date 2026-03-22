@@ -34,6 +34,15 @@ end
 --- @summary Initialize the server-side game state.
 --- @return nil
 function server.init()
+	-- Disable the built-in sandbox script. Without this, Teardown's own
+	-- sandbox.lua re-enables every tool and sets 9999 ammo for all players
+	-- every tick, completely overriding our loadout restrictions. It also
+	-- enables the spawn menu (level.spawn / level.creative) which lets
+	-- players spawn vehicles and objects freely.
+	SetBool("level.sandbox.disabled", true, true)
+	SetBool("level.spawn", false, true)
+	SetBool("level.creative", false, true)
+
 	safeCall("server.init", HS.app and HS.app.server and HS.app.server.init)
 end
 
@@ -41,6 +50,14 @@ end
 --- @param dt number The delta time since the last tick
 --- @return nil
 function server.tick(dt)
+	-- Continuously enforce sandbox disabled — sandbox.lua re-evaluates
+	-- canRunSandbox() every tick and could re-enable if script order
+	-- causes it to read stale state.
+	if GetBool("level.spawn") or GetBool("level.creative") then
+		SetBool("level.spawn", false, true)
+		SetBool("level.creative", false, true)
+	end
+
 	safeCall("server.tick", HS.app and HS.app.server and HS.app.server.tick, dt)
 end
 

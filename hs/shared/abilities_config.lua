@@ -59,8 +59,9 @@ end
 function AC.teamOptions()
 	local t = HS.t or function(k) return tostring(k) end
 	return {
-		-- TODO: Add seekers/both back when seeker abilities are implemented.
+		{ label = t("hs.team.seekers"), value = AC.TEAM_SEEKERS },
 		{ label = t("hs.team.hiders"), value = AC.TEAM_HIDERS },
+		{ label = t("hs.abilities.teamBoth"), value = AC.TEAM_BOTH },
 	}
 end
 

@@ -104,5 +104,7 @@ function A.isArmed(now, armedUntil)
 end
 
 #include "abilities/dash.lua"
-#include "abilities/superjump.lua"
+#include "abilities/super_jump.lua"
 #include "abilities/mimic_prop.lua"
+#include "abilities/invisibility.lua"
+#include "abilities/radar.lua"

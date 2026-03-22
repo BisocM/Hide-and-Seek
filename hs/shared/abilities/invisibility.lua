@@ -1,13 +1,10 @@
-
 HS = HS or {}
 HS.abilities = HS.abilities or {}
 
 local A = HS.abilities
 
-A.ids = A.ids or {
-	dash = "dash",
-	superjump = "superjump",
-}
+A.ids = A.ids or {}
+A.ids.invisibility = "invisibility"
 
 --- @param def table The ability definition to register or queue
 --- @return boolean True if registered or queued successfully
@@ -21,18 +18,13 @@ local function register(def)
 end
 
 register({
-	id = A.ids.superjump or "superjump",
-	slot = 2,
+	id = A.ids.invisibility or "invisibility",
+	slot = 4,
 	team = HS.const.TEAM_HIDERS,
-	icon = "MOD/ui/icons/superjump.png",
-	key = "abilitySuperjump",
-	cooldownSeconds = 12.0,
+	icon = "MOD/ui/icons/invisibility.png",
+	key = "abilitySlot4",
+	cooldownSeconds = 16.0,
 	cfg = {
-		armSeconds = 6.0,
-		jumpBoost = 14.0,
-	},
-	trigger = {
-		action = "jump",
-		event = "trigger",
+		durationSeconds = 4.0,
 	},
 })

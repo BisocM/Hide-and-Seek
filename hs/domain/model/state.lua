@@ -17,24 +17,9 @@ end
 
 --- @return table The default match settings table
 local function defaultSettings()
-	return {
-		hideSeconds = 20,
-		seekSeconds = 300,
-		intermissionSeconds = 10,
-		roundsToPlay = 5,
-		infectionMode = true,
-		teamRotation = "swap",
-		maxTeamDiff = 1,
-		seekerGraceSeconds = 5,
-		tagRangeMeters = 4.0,
-		taggingEnabled = true,
-		tagOnlyMode = false,
-		allowHidersKillSeekers = false,
-		hiderAbilitiesEnabled = true,
-		healthRegenEnabled = true,
-		mapDisabled = true,
-		loadout = { enabled = false, tools = {}, assign = {} },
-	}
+	local base = (HS.settings and HS.settings.defaults and HS.settings.defaults()) or {}
+	base.loadout = base.loadout or { enabled = false, tools = {}, assign = {} }
+	return base
 end
 
 --- @param input table|nil The settings table to copy from

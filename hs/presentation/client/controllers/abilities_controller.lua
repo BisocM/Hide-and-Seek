@@ -8,7 +8,9 @@ C.impl = C.impl or {}
 C.fx = C.fx or {}
 
 local SIDEBAR_SLOT_COUNT = 5
-local SLOT_FALLBACK_KEYS = {
+local SLOT_KEYS = {
+	[1] = "abilityDash",
+	[2] = "abilitySuperjump",
 	[3] = "abilitySlot3",
 	[4] = "abilitySlot4",
 	[5] = "abilitySlot5",
@@ -100,17 +102,45 @@ local function isActivePhase(phase)
 end
 
 --- @param vm table|nil The match view model
---- @return boolean True if the local player is an active hider
-local function isLocalHider(vm)
+--- @return boolean True if the local player is alive and on a team
+local function isLocalActivePlayer(vm)
 	if not vm or not vm.me then return false end
-	return vm.me.team == HS.const.TEAM_HIDERS and vm.me.out ~= true and vm.me.spectating ~= true
+	if vm.me.out == true or vm.me.spectating == true then return false end
+	return vm.me.team == HS.const.TEAM_HIDERS or vm.me.team == HS.const.TEAM_SEEKERS
 end
 
 --- @param vm table|nil The match view model
---- @return boolean True if hider abilities are enabled in settings
-local function hiderAbilitiesEnabled(vm)
-	if not vm or not vm.settings then return true end
-	return vm.settings.hiderAbilitiesEnabled ~= false
+--- @param def table|nil The ability definition
+--- @return boolean True if the ability is blocked by global hiderAbilitiesEnabled setting
+local function isBlockedByGlobalSetting(vm, def)
+	if not def or not vm or not vm.settings then return false end
+	local defTeam = tonumber(def.team) or 0
+	if defTeam ~= HS.const.TEAM_HIDERS then return false end
+	return vm.settings.hiderAbilitiesEnabled == false
+end
+
+--- @param vm table|nil The match view model
+--- @param def table|nil The ability definition
+--- @return boolean True if the ability belongs to the local player's team
+local function isAbilityForPlayer(vm, def)
+	if not def or not vm or not vm.me then return false end
+	local playerTeam = tonumber(vm.me.team) or 0
+	-- Check admin config team override first.
+	local cfg = vm.settings and vm.settings.abilitiesConfig
+	local abCfg = type(cfg) == "table" and type(cfg.perAbility) == "table"
+		and cfg.perAbility[tostring(def.id or "")] or nil
+	if type(abCfg) == "table" and abCfg.team ~= nil then
+		local AC = HS.abilities_config
+		if AC and AC.teamAllowed then
+			return AC.teamAllowed(abCfg.team, playerTeam)
+		end
+	end
+	-- Fallback to definition team.
+	local defTeam = tonumber(def.team) or 0
+	if defTeam == playerTeam then return true end
+	-- TEAM_BOTH (3) in admin config allows either team, but def.team is always
+	-- a single team constant, so no match means not for this player.
+	return false
 end
 
 --- @param vm table|nil The match view model
@@ -150,14 +180,14 @@ end
 --- @return string The input key name for triggering the ability
 local function abilityInputKey(def, slot)
 	slot = tonumber(slot) or abilitySlot(def)
-	if slot >= 3 and slot <= SIDEBAR_SLOT_COUNT then
-		return SLOT_FALLBACK_KEYS[slot] or ""
+	if slot >= 1 and slot <= SIDEBAR_SLOT_COUNT and SLOT_KEYS[slot] then
+		return SLOT_KEYS[slot]
 	end
 	local key = tostring(def and def.key or "")
 	if key ~= "" then
 		return key
 	end
-	return SLOT_FALLBACK_KEYS[slot] or ""
+	return ""
 end
 
 --- @param abilityId string The ability identifier
@@ -399,11 +429,7 @@ function C.tick(_dt, _ctx, vm)
 		clearMimicSelection()
 		return
 	end
-	if not isLocalHider(vm) then
-		clearMimicSelection()
-		return
-	end
-	if not hiderAbilitiesEnabled(vm) then
+	if not isLocalActivePlayer(vm) then
 		clearMimicSelection()
 		return
 	end
@@ -411,7 +437,7 @@ function C.tick(_dt, _ctx, vm)
 	local mimicId = mimicAbilityId()
 
 	for _, def in ipairs(HS.abilities.list()) do
-		if not isAbilityAdminDisabled(vm, def) then
+		if isAbilityForPlayer(vm, def) and not isAbilityAdminDisabled(vm, def) and not isBlockedByGlobalSetting(vm, def) then
 			local st = abilityVm(vm, def) or {}
 			local readyAt = tonumber(st.readyAt) or 0
 			local serverArmedUntil = tonumber(st.armedUntil) or 0
@@ -578,8 +604,7 @@ end
 function C.draw(_ctx, vm)
 	if not vm or not vm.ready then return end
 	if not isActivePhase(vm.phase) then return end
-	if not isLocalHider(vm) then return end
-	if not hiderAbilitiesEnabled(vm) then return end
+	if not isLocalActivePlayer(vm) then return end
 
 	local now = tonumber(vm.now) or HS.engine.now()
 	local localTeam = tonumber(vm.me and vm.me.team) or 0
@@ -598,7 +623,13 @@ function C.draw(_ctx, vm)
 
 	UiPush()
 	UiAlign("left top")
-	local defs = HS.abilities.list()
+	local allDefs = HS.abilities.list()
+	local defs = {}
+	for i = 1, #allDefs do
+		if isAbilityForPlayer(vm, allDefs[i]) then
+			defs[#defs + 1] = allDefs[i]
+		end
+	end
 	local bySlot = slotAbilityMap(defs, slotCount)
 	local totalHeight = slotCount * size + (slotCount - 1) * gap
 	local x = UiWidth() - margin - size
@@ -618,7 +649,7 @@ function C.draw(_ctx, vm)
 	for slot = 1, slotCount do
 		local def = bySlot[slot]
 		local hasAbility = def ~= nil
-		local adminDisabled = hasAbility and isAbilityAdminDisabled(vm, def) or false
+		local adminDisabled = hasAbility and (isAbilityAdminDisabled(vm, def) or isBlockedByGlobalSetting(vm, def)) or false
 
 		local st = def and (abilityVm(vm, def) or {}) or nil
 		local readyAt = tonumber(st and st.readyAt) or 0
@@ -778,5 +809,7 @@ function C.draw(_ctx, vm)
 end
 
 #include "abilities/dash.lua"
-#include "abilities/superjump.lua"
+#include "abilities/super_jump.lua"
 #include "abilities/mimic_prop.lua"
+#include "abilities/invisibility.lua"
+#include "abilities/radar.lua"

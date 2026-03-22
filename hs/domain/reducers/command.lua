@@ -126,8 +126,14 @@ local function handleAbility(st, env, ctx)
 		return events
 	end
 
-	-- Team check: use per-ability config team if available, otherwise fall back to
-	-- the global hiderAbilitiesEnabled check and original hider-only restriction.
+	local now = tonumber(ctx and ctx.now) or 0
+	local def = abilityConfig(ctx, abilityId)
+	if type(def) ~= "table" then
+		return events
+	end
+
+	-- Team check: use per-ability config team if available, otherwise fall back
+	-- to the ability definition's team field and the global hiderAbilitiesEnabled setting.
 	if abCfg and abCfg.team ~= nil then
 		local AC = HS.abilities_config
 		if AC and AC.teamAllowed then
@@ -136,18 +142,13 @@ local function handleAbility(st, env, ctx)
 			end
 		end
 	else
-		if p.team ~= HS.const.TEAM_HIDERS then
+		local defTeam = tonumber(def.team) or HS.const.TEAM_HIDERS
+		if p.team ~= defTeam then
 			return events
 		end
-		if st.settings and st.settings.hiderAbilitiesEnabled == false then
+		if defTeam == HS.const.TEAM_HIDERS and st.settings and st.settings.hiderAbilitiesEnabled == false then
 			return events
 		end
-	end
-
-	local now = tonumber(ctx and ctx.now) or 0
-	local def = abilityConfig(ctx, abilityId)
-	if type(def) ~= "table" then
-		return events
 	end
 
 	local ab = M.ensureAbilityState(p, abilityId)
@@ -155,6 +156,7 @@ local function handleAbility(st, env, ctx)
 
 	local mimicId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop")
 	local superjumpId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.superjump) or "superjump")
+	local invisibilityId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility")
 	local mimicDef = abilityConfig(ctx, mimicId)
 	local mimicCooldownSeconds = math.max(0, tonumber(mimicDef and mimicDef.cooldownSeconds) or 0)
 	local mimicState = p.abilities and p.abilities[mimicId] or nil
@@ -208,6 +210,22 @@ local function handleAbility(st, env, ctx)
 					event = eventName,
 					mimicBodyId = bodyId,
 					mimicReason = tostring(payload.mimicReason or ""),
+				},
+			}
+		elseif abilityId == invisibilityId then
+			if (tonumber(ab.armedUntil) or 0) > now then
+				return events
+			end
+			local durationSeconds = math.max(1.0, tonumber(def.cfg and def.cfg.durationSeconds) or 4.0)
+			breakMimicByAbility()
+			ab.armedUntil = now + durationSeconds
+			ab.readyAt = now + cooldownSeconds
+			events[#events + 1] = {
+				type = E.SRV_ABILITY_EXECUTE,
+				payload = {
+					playerId = env.playerId,
+					abilityId = abilityId,
+					event = eventName,
 				},
 			}
 		else
@@ -313,7 +331,7 @@ function C.reduce(state, envelope, ctx)
 		end
 
 		st.setupState = "countdown"
-		st.setupEndsAt = now + 3.0
+		st.setupEndsAt = now + (HS.const.SETUP_COUNTDOWN_SECONDS or 3.0)
 		return st, events
 	end
 
