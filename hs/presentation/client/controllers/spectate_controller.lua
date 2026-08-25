@@ -374,7 +374,7 @@ function S.draw(ctx, vm)
 	if type(pool) == "table" and #pool >= 2 then
 		UiPush()
 		UiAlign("center middle")
-		UiFont("regular.ttf", FONT_SIZE_14 or 14)
+		UiFont("regular.ttf", FONT_SIZE_14)
 		UiColor(1, 1, 1, 0.5)
 		UiTranslate(UiCenter(), UiHeight() - marginBottom - h - 10)
 		UiText(HS.t("hs.ui.spectating.cycleHint"))

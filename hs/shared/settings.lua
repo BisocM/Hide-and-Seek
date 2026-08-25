@@ -89,6 +89,40 @@ local function readBool01(ns, key, default)
 	return default == true
 end
 
+--- @param inLo table|nil Loadout sub-config from the incoming settings
+--- @param baseLo table|nil Loadout sub-config from the base settings
+--- @return table|nil The merged loadout, or nil when neither side carries one
+local function mergeLoadout(inLo, baseLo)
+	inLo = (type(inLo) == "table") and inLo or nil
+	baseLo = (type(baseLo) == "table") and baseLo or nil
+	if not inLo and not baseLo then return nil end
+	if HS.loadout and HS.loadout.normalize then
+		return HS.loadout.normalize(inLo or {}, baseLo)
+	end
+	return inLo or baseLo
+end
+
+--- @param inCfg table|nil Abilities sub-config from the incoming settings
+--- @param baseCfg table|nil Abilities sub-config from the base settings
+--- @return table|nil The merged abilities config, or nil when neither side carries one
+local function mergeAbilitiesConfig(inCfg, baseCfg)
+	inCfg = (type(inCfg) == "table") and inCfg or nil
+	baseCfg = (type(baseCfg) == "table") and baseCfg or nil
+	local picked = inCfg or baseCfg
+	if not picked then return nil end
+	local AC = HS.abilities_config
+	if AC and AC.normalize then
+		local normalized = AC.normalize(picked)
+		-- AC.normalize rebuilds from the ability registry and returns an empty
+		-- map when that registry is not populated yet. Never let that erase a
+		-- config the host already set.
+		if type(normalized) == "table" and next(normalized.perAbility or {}) ~= nil then
+			return normalized
+		end
+	end
+	return picked
+end
+
 --- @summary Normalize and validate a settings table, clamping values to valid ranges.
 --- @param input table|nil Raw settings input
 --- @param base table|nil Base settings to merge against
@@ -138,6 +172,15 @@ function S.normalize(input, base)
 		out.taggingEnabled = true
 		out.allowHidersKillSeekers = false
 	end
+
+	-- `loadout` and `abilitiesConfig` are structured sub-configs owned by their
+	-- own modules, not part of the scalar schema above. They must still be
+	-- carried through: normalize() runs on every setup tick and again inside the
+	-- START_MATCH reducer, so returning a table without these keys silently
+	-- wipes the host's weapon/ability configuration off `state.settings` before
+	-- enforcement ever gets to read it.
+	out.loadout = mergeLoadout(input.loadout, base.loadout)
+	out.abilitiesConfig = mergeAbilitiesConfig(input.abilitiesConfig, base.abilitiesConfig)
 
 	return out
 end

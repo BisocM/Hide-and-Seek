@@ -330,7 +330,11 @@ local function processCommands(state, frameNow, abilityDefs, names)
 
 	for i = 1, #envelopes do
 		local raw = envelopes[i]
-		local env, err = validate and validate.commandEnvelope and validate.commandEnvelope(raw)
+		local validateFn = validate and validate.commandEnvelope
+		local env, err
+		if validateFn then
+			env, err = validateFn(raw)
+		end
 		if not env then
 			logWarn("Dropped invalid command", { reason = tostring(err) })
 		else

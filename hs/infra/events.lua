@@ -28,11 +28,15 @@ end
 --- @return boolean True if the event was sent successfully
 function E.emit(targetPlayerId, eventType, payload)
 	local validate = HS.contracts and HS.contracts.validate
-	local env, err = validate and validate.eventEnvelope and validate.eventEnvelope({
-		tick = nextTick(),
-		type = tostring(eventType or ""),
-		payload = type(payload) == "table" and payload or {},
-	})
+	local validateFn = validate and validate.eventEnvelope
+	local env, err
+	if validateFn then
+		env, err = validateFn({
+			tick = nextTick(),
+			type = tostring(eventType or ""),
+			payload = type(payload) == "table" and payload or {},
+		})
+	end
 	if not env then
 		logWarn("Dropped invalid event envelope", { reason = err, type = eventType })
 		return false

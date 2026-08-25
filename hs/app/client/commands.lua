@@ -59,7 +59,11 @@ local function buildEnvelope(commandType, playerId, payload, clientTime)
 		nonce = string.format("%d:%d:%d", pid, math.floor(t * 1000), C._seq),
 	}
 
-	local normalized, err = validate and validate.commandEnvelope and validate.commandEnvelope(env)
+	local validateFn = validate and validate.commandEnvelope
+	local normalized, err
+	if validateFn then
+		normalized, err = validateFn(env)
+	end
 	if not normalized then
 		return nil, err or "invalid command envelope"
 	end

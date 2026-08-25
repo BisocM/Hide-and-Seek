@@ -25,6 +25,7 @@ T.fontSize = T.fontSize or {
 		[22] = 22 * fs,
 		[20] = 20 * fs,
 		[18] = 18 * fs,
+		[14] = 14 * fs,
 	},
 	special = {
 		[36] = 36 * fs,
@@ -78,6 +79,7 @@ function T.applyGlobals()
 	FONT_SIZE_22 = T.fontSize.normal[22]
 	FONT_SIZE_20 = T.fontSize.normal[20]
 	FONT_SIZE_18 = T.fontSize.normal[18]
+	FONT_SIZE_14 = T.fontSize.normal[14]
 
 	FONT_SIZE_36 = T.fontSize.special[36]
 	FONT_SIZE_32 = T.fontSize.special[32]

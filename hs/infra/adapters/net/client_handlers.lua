@@ -110,7 +110,11 @@ registerDefaultEventHandlers()
 --- @return nil
 function client.hs_event(envelope)
 	local validate = HS.contracts and HS.contracts.validate
-	local env, err = validate and validate.eventEnvelope and validate.eventEnvelope(envelope)
+	local validateFn = validate and validate.eventEnvelope
+	local env, err
+	if validateFn then
+		env, err = validateFn(envelope)
+	end
 	if not env then
 		logWarn("Dropped invalid server event", { reason = err })
 		return

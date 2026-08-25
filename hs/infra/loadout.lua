@@ -132,16 +132,72 @@ local function ensureCache(state)
 		toolsKey = "",
 		loggedActivation = false,
 		loggedInfiniteAmmo = false,
-		-- Track per-player per-tool enabled state to avoid redundant API calls
+		-- Track per-player per-tool enabled state to avoid redundant API calls:
+		-- playerToolState[playerId][toolId] = boolean
 		playerToolState = {},
+		-- Tools we knocked out at the global `game.tool.<id>.enabled` key,
+		-- so they can be handed back when the assignment or enforcement changes.
+		globalOff = {},
 	}
-	return state._loadoutCache
+	local cache = state._loadoutCache
+	cache.playerToolState = cache.playerToolState or {}
+	cache.globalOff = cache.globalOff or {}
+	return cache
+end
+
+--- @param cache table The loadout enforcement cache
+--- @param playerId number The player ID
+--- @return table The per-tool state map for that player
+local function playerToolMap(cache, playerId)
+	local map = cache.playerToolState[playerId]
+	if not map then
+		map = {}
+		cache.playerToolState[playerId] = map
+	end
+	return map
+end
+
+--- @summary Re-enable every global tool key this module turned off.
+--- @param cache table The loadout enforcement cache
+--- @return nil
+local function restoreGlobalTools(cache)
+	if type(cache.globalOff) ~= "table" then
+		cache.globalOff = {}
+		return
+	end
+	if type(SetBool) == "function" then
+		for toolId in pairs(cache.globalOff) do
+			SetBool("game.tool." .. tostring(toolId) .. ".enabled", true)
+		end
+	end
+	cache.globalOff = {}
+end
+
+--- @summary Hand back every per-player tool this module disabled.
+--- @param cache table The loadout enforcement cache
+--- @return nil
+local function restorePlayerTools(cache)
+	local players = HS.infra and HS.infra.players
+	for pid, map in pairs(cache.playerToolState or {}) do
+		local valid = (not (players and players.isValid)) or players.isValid(pid) == true
+		if valid and type(map) == "table" then
+			for toolId, wasEnabled in pairs(map) do
+				if wasEnabled == false then
+					safeSetToolEnabled(toolId, true, pid)
+				end
+			end
+		end
+	end
 end
 
 --- @param cache table The loadout enforcement cache
 --- @return nil
 local function deactivate(cache)
 	logInfo("loadout enforcement disabled")
+	-- Enforcement is going away, so anything we took must be given back;
+	-- otherwise players stay weaponless until the level reloads.
+	restorePlayerTools(cache)
+	restoreGlobalTools(cache)
 	cache.active = false
 	cache.toolsKey = ""
 	cache.loggedActivation = false
@@ -161,13 +217,6 @@ local function buildToolsKey(loadout)
 		parts[#parts + 1] = id .. ":" .. tostring(a)
 	end
 	return table.concat(parts, ",")
-end
-
---- @param playerId number The player ID
---- @param toolId string The tool identifier
---- @return string A composite cache key for player-tool state
-local function playerCacheKey(playerId, toolId)
-	return tostring(playerId) .. ":" .. tostring(toolId)
 end
 
 --- @summary Reset loadout enforcement for the given state.
@@ -217,6 +266,9 @@ function L.tick(state)
 	if cache.active and cache.toolsKey ~= toolsKey then
 		logInfo("loadout configuration changed, resetting enforcement cache")
 		cache.playerToolState = {}
+		-- A tool may have moved from "off for everyone" to allowed; give its
+		-- global key back before the passes below re-derive what to take.
+		restoreGlobalTools(cache)
 	end
 
 	if not cache.active or not cache.loggedActivation then
@@ -238,6 +290,34 @@ function L.tick(state)
 	cache.toolsKey = toolsKey
 
 	local tools = loadout.tools or {}
+
+	-- Restrictions off but infinite ammo still on: we skipped deactivate() above,
+	-- so release anything a previous enforcement pass took before continuing.
+	if not enabled and (next(cache.globalOff) ~= nil or next(cache.playerToolState) ~= nil) then
+		restorePlayerTools(cache)
+		restoreGlobalTools(cache)
+		cache.playerToolState = {}
+	end
+
+	-- === GLOBAL KILL PASS (tools nobody may use) ===
+	-- `game.tool.<id>.enabled` is a GLOBAL key, so it may only be written for
+	-- tools that are off for every team. Writing it while enforcing a per-team
+	-- restriction disables the tool for the team that is allowed to hold it,
+	-- which is exactly how per-player enforcement stops working. Per-team
+	-- restrictions are handled solely by SetToolEnabled below.
+	if enabled and type(SetBool) == "function" then
+		local offAll = (HS.loadout and HS.loadout.ASSIGN_OFF) or 0
+		for j = 1, #tools do
+			local toolId = tostring(tools[j] or "")
+			if toolId ~= "" and assignFor(loadout, toolId) == offAll then
+				-- Rewritten every tick on purpose: other mods (and Teardown's own
+				-- sandbox script) force-enable their tools from init/tick.
+				SetBool("game.tool." .. toolId .. ".enabled", false)
+				cache.globalOff[toolId] = true
+			end
+		end
+	end
+
 	local ids = (HS.infra.players and HS.infra.players.listSorted and HS.infra.players.listSorted()) or {}
 	local mimicId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop")
 	local now = (HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now()) or 0
@@ -264,14 +344,14 @@ function L.tick(state)
 					local toolId = tostring(tools[j] or "")
 					if toolId ~= "" then
 						local shouldAllow = allowedFor(loadout, toolId, team, spectating)
-						local cacheKey = playerCacheKey(pid, toolId)
-						local prev = cache.playerToolState[cacheKey]
+						local toolState = playerToolMap(cache, pid)
+						local prev = toolState[toolId]
 
 						if shouldAllow then
 							-- ALLOW path: cached — only call API on state change
 							if prev ~= true then
 								safeSetToolEnabled(toolId, true, pid)
-								cache.playerToolState[cacheKey] = true
+								toolState[toolId] = true
 								if prev ~= nil then
 									logInfo("loadout tool toggled", {
 										pid = pid, team = teamLabel(team),
@@ -286,15 +366,12 @@ function L.tick(state)
 								end
 							end
 						else
-							-- DENY path: cached, but also write the global
-							-- registry key to counter any mod that uses SetBool
-							-- to force-enable their tools at init time.
+							-- DENY path: per-player only. The global registry key
+							-- is handled by the global kill pass above, which
+							-- knows whether the tool is off for every team.
 							if prev ~= false then
 								safeSetToolEnabled(toolId, false, pid)
-								if type(SetBool) == "function" then
-									SetBool("game.tool." .. toolId .. ".enabled", false)
-								end
-								cache.playerToolState[cacheKey] = false
+								toolState[toolId] = false
 								if prev ~= nil then
 									logInfo("loadout tool toggled", {
 										pid = pid, team = teamLabel(team),

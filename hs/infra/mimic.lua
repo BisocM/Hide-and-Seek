@@ -576,16 +576,14 @@ local function isMimicActiveInState(state, playerId, atNow)
 end
 
 --- @param pid number The player ID
---- @param hidden boolean|nil Whether to hide the player (defaults to true)
 --- @return nil
-local function setPlayerHiddenSafe(pid, hidden)
+local function setPlayerHiddenSafe(pid)
 	if type(SetPlayerHidden) ~= "function" then return end
-	-- SetPlayerHidden(playerId, [hidden]) — playerId first; hidden defaults to true.
-	if hidden == false then
-		SetPlayerHidden(pid, false)
-	else
-		SetPlayerHidden(pid)
-	end
+	-- SetPlayerHidden(playerId) hides for the current frame only and takes no
+	-- "unhide" argument, so it must be re-issued every tick while hidden and is
+	-- released simply by not calling it. See hs/infra/effects.lua for the same
+	-- pattern on invisibility.
+	SetPlayerHidden(pid)
 end
 
 --- @param rec table The active mimic record for the player
