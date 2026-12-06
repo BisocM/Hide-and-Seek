@@ -10,16 +10,12 @@ local LEVELS = {
 }
 
 HS.log.levels = HS.log.levels or LEVELS
-HS.log.level = HS.log.level or LEVELS.info
+HS.log.level = HS.log.level or LEVELS.warn
 
 --- @param line string The formatted log line to output
 --- @return nil
 local function emit(line)
-	if type(DebugPrint) == "function" then
-		DebugPrint(line)
-	else
-		print(line)
-	end
+	print(line)
 end
 
 --- @param level string|number The level name or numeric value

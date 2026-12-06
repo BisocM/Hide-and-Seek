@@ -40,6 +40,60 @@ function AC.teamAllowed(configTeam, playerTeam)
 	return false
 end
 
+--- @summary Check whether a player on a given team is allowed to use an ability under current settings.
+--- @param settings table|nil The match settings table
+--- @param def table|nil The ability definition table
+--- @param playerTeam number The player's team ID
+--- @return boolean True if the ability is enabled and allowed for that team
+function AC.isAllowedForPlayer(settings, def, playerTeam)
+	if type(def) ~= "table" then return false end
+	playerTeam = tonumber(playerTeam) or 0
+	local seekers = (HS.const and HS.const.TEAM_SEEKERS) or 1
+	local hiders = (HS.const and HS.const.TEAM_HIDERS) or 2
+	if playerTeam ~= seekers and playerTeam ~= hiders then
+		return false
+	end
+
+	-- The global "Hider abilities" toggle disables all abilities for hiders when off.
+	if playerTeam == hiders and type(settings) == "table" and settings.hiderAbilitiesEnabled == false then
+		return false
+	end
+
+	local id = tostring(def.id or "")
+	local abCfgMap = type(settings) == "table"
+		and type(settings.abilitiesConfig) == "table"
+		and type(settings.abilitiesConfig.perAbility) == "table"
+		and settings.abilitiesConfig.perAbility or nil
+	local abCfg = (id ~= "" and abCfgMap and type(abCfgMap[id]) == "table") and abCfgMap[id] or nil
+
+	if abCfg then
+		if abCfg.enabled == false then
+			return false
+		end
+		if abCfg.team ~= nil then
+			return AC.teamAllowed(abCfg.team, playerTeam)
+		end
+	end
+
+	return (tonumber(def.team) or hiders) == playerTeam
+end
+
+--- @summary Resolve the effective cooldown in seconds for an ability under current settings.
+--- @param settings table|nil The match settings table
+--- @param def table|nil The ability definition table
+--- @return number Cooldown duration in seconds (minimum 0)
+function AC.cooldownFor(settings, def)
+	if type(def) ~= "table" then return 0 end
+	local id = tostring(def.id or "")
+	local abCfgMap = type(settings) == "table"
+		and type(settings.abilitiesConfig) == "table"
+		and type(settings.abilitiesConfig.perAbility) == "table"
+		and settings.abilitiesConfig.perAbility or nil
+	local abCfg = (id ~= "" and abCfgMap and type(abCfgMap[id]) == "table") and abCfgMap[id] or nil
+	local cd = tonumber(abCfg and abCfg.cooldownSeconds) or tonumber(def.cooldownSeconds) or 0
+	return math.max(0, cd)
+end
+
 --- @summary Build cooldown stepper options for an ability given its base cooldown.
 --- @param baseCooldown number The ability's default cooldown in seconds
 --- @return table Array of option entries with label and value fields

@@ -55,10 +55,13 @@ local function getSpawnPos()
 	for t = 1, #tags do
 		local locs = FindLocations(tags[t], true)
 		if type(locs) == "table" and #locs > 0 then
-			local ok, tr = pcall(GetLocationTransform, locs[1])
-			if ok and type(tr) == "table" and type(tr.pos) == "table" then
-				_spawnPos = tr.pos
-				return _spawnPos
+			local loc = locs[1]
+			if type(IsHandleValid) ~= "function" or IsHandleValid(loc) then
+				local tr = GetLocationTransform(loc)
+				if type(tr) == "table" and type(tr.pos) == "table" then
+					_spawnPos = tr.pos
+					return _spawnPos
+				end
 			end
 		end
 	end
@@ -66,16 +69,14 @@ local function getSpawnPos()
 end
 
 client._teamState = { stateTime = 0.0, prevState = _WAITING }
+client._teamUiState = client._teamUiState or { teams = {}, state = _WAITING, maxDiff = 1 }
 
---- @return table|nil The shared team state table, or nil if unavailable
-local function ensureSharedTeamState()
-	if type(shared) ~= "table" then
-		return nil
+--- @return table The client-local team selection UI state table
+local function ensureClientTeamState()
+	if type(client._teamUiState) ~= "table" then
+		client._teamUiState = { teams = {}, state = _WAITING, maxDiff = 1 }
 	end
-	if type(shared._teamState) ~= "table" then
-		shared._teamState = { teams = {}, state = _WAITING, maxDiff = 1 }
-	end
-	local st = shared._teamState
+	local st = client._teamUiState
 	st.teams = type(st.teams) == "table" and st.teams or {}
 	for i = 1, 2 do
 		st.teams[i] = type(st.teams[i]) == "table" and st.teams[i] or {}
@@ -100,7 +101,7 @@ end
 --- @param teamId number The team ID
 --- @return table RGBA color table for the team
 function teamsGetColor(teamId)
-	local st = ensureSharedTeamState()
+	local st = ensureClientTeamState()
 	if not st or st.teams[teamId] == nil then
 		return _teamsGetDefaultColor(teamId)
 	end
@@ -111,7 +112,7 @@ end
 --- @param playerId number The player ID to look up
 --- @return number The team ID, or 0 if unassigned
 function teamsGetTeamId(playerId)
-	local st = ensureSharedTeamState()
+	local st = ensureClientTeamState()
 	if not st then return 0 end
 	for i = 1, #st.teams do
 		for p = 1, #st.teams[i].players do
@@ -127,7 +128,7 @@ end
 --- @param dt number Delta time since last frame
 --- @return nil
 function teamsDraw(dt)
-	local st = ensureSharedTeamState()
+	local st = ensureClientTeamState()
 	if not st then return end
 	if st.state == _DONE then return end
 
@@ -219,17 +220,18 @@ end
 --- @param teamId number The target team ID
 --- @return boolean True if adding the player would exceed the max team size difference
 function _teamsWouldExceedMaxDiff(playerId, teamId)
-	local maxDiff = shared._teamState.maxDiff
+	local st = ensureClientTeamState()
+	local maxDiff = st.maxDiff
 	if maxDiff == nil then return false end
 	if teamId == 0 then return false end
 
-	local teamCount = #shared._teamState.teams
+	local teamCount = #st.teams
 	if teamCount <= 1 then return false end
 
 	local counts = {}
 	local assigned = 0
 	for t = 1, teamCount do
-		counts[t] = #shared._teamState.teams[t].players
+		counts[t] = #st.teams[t].players
 		assigned = assigned + (counts[t] or 0)
 	end
 
@@ -243,6 +245,13 @@ function _teamsWouldExceedMaxDiff(playerId, teamId)
 		assigned = assigned + 1
 	end
 
+	local totalPlayers = 0
+	for _p in Players() do
+		totalPlayers = totalPlayers + 1
+	end
+	-- With odd player counts and maxDiff == 0, allow a difference of 1 so everyone can join.
+	local effectiveMaxDiff = math.max(maxDiff, totalPlayers % 2)
+
 	local minCount = 999999
 	local maxCount = -999999
 	for t = 1, teamCount do
@@ -251,17 +260,13 @@ function _teamsWouldExceedMaxDiff(playerId, teamId)
 	end
 
 	local diff = (maxCount - minCount)
-	if diff <= maxDiff then
+	if diff <= effectiveMaxDiff then
 		return false
 	end
 
-	local totalPlayers = 0
-	for _p in Players() do
-		totalPlayers = totalPlayers + 1
-	end
 	local unassigned = math.max(0, totalPlayers - assigned)
 
-	local targetMin = maxCount - maxDiff
+	local targetMin = maxCount - effectiveMaxDiff
 	local required = 0
 	for t = 1, teamCount do
 		local need = targetMin - (counts[t] or 0)
@@ -278,12 +283,13 @@ end
 --- @param height number Box height in pixels
 --- @return nil
 function _teamsDrawTeamBox(teamId, width, height)
+	local st = ensureClientTeamState()
 	UiPush()
 
-		local players = shared._teamState.teams[teamId].players
+		local players = st.teams[teamId].players
 
-		local teamName = hsText(shared._teamState.teams[teamId].name)
-		local color = shared._teamState.teams[teamId].color
+		local teamName = hsText(st.teams[teamId].name)
+		local color = st.teams[teamId].color
 		local bgCol = color
 
 		UiColor(bgCol[1], bgCol[2], bgCol[3])
@@ -342,11 +348,11 @@ function _teamsDrawTeamBox(teamId, width, height)
 
 		local team = teamsGetTeamId(GetLocalPlayer())
 		if team == teamId then
-			if uiDrawSecondaryButton(hsT("hs.ui.teams.leave"), width - 2 * 8, shared._teamState.state and shared._teamState.state >= _LOCKED) then
+			if uiDrawSecondaryButton(hsT("hs.ui.teams.leave"), width - 2 * 8, st.state and st.state >= _LOCKED) then
 				requestTeamJoin(0)
 			end
 		else
-			local locked = shared._teamState.state and shared._teamState.state >= _LOCKED
+			local locked = st.state and st.state >= _LOCKED
 			local tooImbalanced = _teamsWouldExceedMaxDiff(GetLocalPlayer(), teamId)
 
 			if uiDrawSecondaryButton(hsT("hs.ui.teams.join"), width - 2 * 8, locked or tooImbalanced) then

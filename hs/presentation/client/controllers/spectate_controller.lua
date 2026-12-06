@@ -72,23 +72,6 @@ local function removeCandidate(candidates, pid)
 end
 
 --- @param candidates table Array of candidate player IDs (may contain 0s)
---- @return number A randomly chosen player ID, or 0 if none
-local function pickRandomCandidate(candidates)
-	local pool = {}
-	for i = 1, #candidates do
-		local pid = tonumber(candidates[i]) or 0
-		if pid ~= 0 then
-			pool[#pool + 1] = pid
-		end
-	end
-	if #pool == 0 then return 0 end
-	if type(GetRandomInt) == "function" then
-		return pool[GetRandomInt(1, #pool)]
-	end
-	return pool[1]
-end
-
---- @param candidates table Array of candidate player IDs (may contain 0s)
 --- @return table Array of non-zero player IDs
 local function compactCandidates(candidates)
 	local pool = {}
@@ -210,6 +193,11 @@ function S.tick(_dt, ctx, vm)
 
 	chooseTarget(ctx, vm)
 
+	-- Do not cycle targets while the host admin menu is capturing scroll/navigation input.
+	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.isOpen and HS.cli.admin_menu.isOpen() then
+		return
+	end
+
 	-- Cycle target on scroll wheel or left/right input.
 	if type(InputPressed) == "function" then
 		if InputPressed("scrollup") or InputPressed("left") then
@@ -239,7 +227,7 @@ function S.applyCamera(ctx, vm)
 	if targetId == 0 then
 		targetId = chooseTarget(ctx, vm)
 	end
-	if targetId == 0 then return false end
+	if targetId == 0 or not IsPlayerValid(targetId) then return false end
 
 	local pTr = GetPlayerTransform(targetId)
 	if type(pTr) ~= "table" or type(pTr.pos) ~= "table" then return false end
@@ -264,6 +252,9 @@ function S.applyCamera(ctx, vm)
 		local dist = VecLength(delta)
 		if dist > 0.001 then
 			QueryRequire("physical")
+			if type(QueryRejectPlayer) == "function" then
+				QueryRejectPlayer(targetId)
+			end
 			local dir = VecNormalize(delta)
 			local hit, hitDist = QueryRaycast(focus, dir, dist, 0.15, true)
 			if hit == true then

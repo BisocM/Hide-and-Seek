@@ -44,11 +44,34 @@ local function isUsableName(name)
 	return true
 end
 
---- @param _method string The elimination method (unused)
+--- @param method string The elimination method
 --- @return string The icon path for the feed entry
-local function iconForMethod(_method)
+local function iconForMethod(method)
 	local icons = HS.ui and HS.ui.icons or nil
+	local m = tostring(method or "tag")
+	if m == "kill" or m == "self" then
+		return (icons and icons.kill) or "ui/hud/crosshair-gun.png"
+	end
 	return (icons and icons.tag) or "ui/hud/crosshair-hand.png"
+end
+
+--- @param playerId number The player ID to look up team for
+--- @return number The team ID from shared snapshot, or 0 if unknown
+local function resolvePlayerTeam(playerId)
+	local pid = tonumber(playerId) or 0
+	if pid <= 0 then return 0 end
+	local sh = HS.select and HS.select.shared and HS.select.shared() or nil
+	local teamOf = sh and sh.players and sh.players.teamOf or nil
+	return (type(teamOf) == "table" and tonumber(teamOf[pid])) or 0
+end
+
+--- @param teamId number The team ID
+--- @return table RGBA color for the team, or neutral white if unassigned
+local function feedTeamColor(teamId)
+	if teamId == HS.const.TEAM_SEEKERS or teamId == HS.const.TEAM_HIDERS then
+		return teamColor(teamId)
+	end
+	return { 0.85, 0.85, 0.85, 1 }
 end
 
 --- @summary Initialize the kill feed widget.
@@ -67,13 +90,26 @@ end
 function HS.cli.feed.push(attackerId, victimId, method, attackerName, victimName)
 	local a = tonumber(attackerId) or 0
 	local v = tonumber(victimId) or 0
-	local aName = tostring(attackerName or "")
+	local m = tostring(method or "tag")
+	local isSelf = (a <= 0 or a == v or m == "self")
+	local aName = isSelf and "" or tostring(attackerName or "")
 	local vName = tostring(victimName or "")
-	if not isUsableName(aName) then
+	if not isSelf and not isUsableName(aName) then
 		aName = safePlayerName(a)
 	end
 	if not isUsableName(vName) then
 		vName = safePlayerName(v)
+	end
+
+	local aTeam = isSelf and 0 or resolvePlayerTeam(a)
+	local vTeam = resolvePlayerTeam(v)
+	if not isSelf then
+		if aTeam == 0 then
+			aTeam = (vTeam == HS.const.TEAM_SEEKERS) and HS.const.TEAM_HIDERS or HS.const.TEAM_SEEKERS
+		end
+		if vTeam == 0 or (m == "tag" and vTeam == HS.const.TEAM_SEEKERS) then
+			vTeam = (aTeam == HS.const.TEAM_HIDERS) and HS.const.TEAM_SEEKERS or HS.const.TEAM_HIDERS
+		end
 	end
 
 	local item = {
@@ -81,7 +117,10 @@ function HS.cli.feed.push(attackerId, victimId, method, attackerName, victimName
 		victimId = v,
 		attackerName = aName,
 		victimName = vName,
-		method = tostring(method or "tag"),
+		attackerTeam = aTeam,
+		victimTeam = vTeam,
+		isSelf = isSelf,
+		method = m,
 		t = 0.0,
 		dur = ITEM_TIME,
 	}
@@ -124,9 +163,6 @@ function HS.cli.feed.draw()
 	local iconSize = 18
 	local gapX = 10
 
-	local seekerC = teamColor(HS.const.TEAM_SEEKERS)
-	local hiderC = teamColor(HS.const.TEAM_HIDERS)
-
 	UiPush()
 	UiAlign("right top")
 	UiTranslate(UiWidth() - margin, top)
@@ -156,20 +192,26 @@ function HS.cli.feed.draw()
 		local avail = rowW - padX * 2 - iconSize - gapX * 2
 		local nameW = math.max(60, math.floor(avail / 2))
 
-		local attackerName = it.attackerName or "?"
+		local isSelf = it.isSelf == true
+		local attackerName = isSelf and "" or (it.attackerName or "?")
 		local victimName = it.victimName or "?"
-		local resolvedAttacker = safePlayerName(it.attackerId)
-		local resolvedVictim = safePlayerName(it.victimId)
-		if isUsableName(resolvedAttacker) then
-			attackerName = resolvedAttacker
-			it.attackerName = resolvedAttacker
+		if not isSelf then
+			local resolvedAttacker = safePlayerName(it.attackerId)
+			if isUsableName(resolvedAttacker) then
+				attackerName = resolvedAttacker
+				it.attackerName = resolvedAttacker
+			end
 		end
+		local resolvedVictim = safePlayerName(it.victimId)
 		if isUsableName(resolvedVictim) then
 			victimName = resolvedVictim
 			it.victimName = resolvedVictim
 		end
 		local _f1, attackerText = uiTextConstrained(attackerName, FONT_BOLD, FONT_SIZE_20, nameW, 1)
 		local _f2, victimText = uiTextConstrained(victimName, FONT_BOLD, FONT_SIZE_20, nameW, 1)
+
+		local attackerC = feedTeamColor(tonumber(it.attackerTeam) or 0)
+		local victimC = feedTeamColor(tonumber(it.victimTeam) or 0)
 
 		local leftX = -rowW + padX
 		local attackerX = leftX + nameW
@@ -178,13 +220,15 @@ function HS.cli.feed.draw()
 
 		UiTextShadow(0, 0, 0, 0.65 * alpha, 2.0, 0.75)
 
-		UiPush()
-		UiAlign("right middle")
-		UiTranslate(attackerX, rowH / 2)
-		UiFont(FONT_BOLD, FONT_SIZE_20)
-		UiColor(seekerC[1], seekerC[2], seekerC[3], 1.0 * alpha)
-		UiText(attackerText)
-		UiPop()
+		if not isSelf then
+			UiPush()
+			UiAlign("right middle")
+			UiTranslate(attackerX, rowH / 2)
+			UiFont(FONT_BOLD, FONT_SIZE_20)
+			UiColor(attackerC[1], attackerC[2], attackerC[3], 1.0 * alpha)
+			UiText(attackerText)
+			UiPop()
+		end
 
 		local icon = iconForMethod(it.method)
 		UiPush()
@@ -199,7 +243,7 @@ function HS.cli.feed.draw()
 		UiAlign("left middle")
 		UiTranslate(victimX, rowH / 2)
 		UiFont(FONT_BOLD, FONT_SIZE_20)
-		UiColor(hiderC[1], hiderC[2], hiderC[3], 1.0 * alpha)
+		UiColor(victimC[1], victimC[2], victimC[3], 1.0 * alpha)
 		UiText(victimText)
 		UiPop()
 

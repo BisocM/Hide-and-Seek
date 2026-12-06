@@ -9,6 +9,7 @@ E.SRV_PLAYER_TO_SPECTATOR = "srv.player_to_spectator"
 E.SRV_PLAYER_TO_TEAM = "srv.player_to_team"
 E.SRV_RESTORE_HEALTH = "srv.restore_health"
 E.SRV_ABILITY_EXECUTE = "srv.ability_execute"
+E.SRV_TAUNT_EXECUTE = "srv.taunt_execute"
 E.SRV_PHASE_CHANGED = "srv.phase_changed"
 
 --- @summary Create a UI toast event envelope for one or all clients.
@@ -121,6 +122,25 @@ function E.clientAbilityVfx(abilityId, sourcePlayerId, pos, dir, pos2, target)
 			x2 = tonumber(pos2[1]) or 0,
 			y2 = tonumber(pos2[2]) or 0,
 			z2 = tonumber(pos2[3]) or 0,
+		},
+	}
+end
+
+--- @summary Create a targeted footprint scan VFX event envelope for a scanning player.
+--- @param targetPlayerId number The scanning player ID who receives the trail data
+--- @param points table Array of footprint sample tables {x, y, z, fx, fz, age, side}
+--- @param durationSeconds number How long the scan overlay remains visible
+--- @param maxAgeSeconds number Maximum age of footprints for color normalization
+--- @return table The footprint scan event envelope
+function E.clientFootprintScan(targetPlayerId, points, durationSeconds, maxAgeSeconds)
+	local types = HS.contracts and HS.contracts.eventTypes
+	return {
+		type = types and types.FOOTPRINT_SCAN or "vfx.footprints",
+		target = tonumber(targetPlayerId) or 0,
+		payload = {
+			points = type(points) == "table" and points or {},
+			duration = tonumber(durationSeconds) or 6.0,
+			maxAge = tonumber(maxAgeSeconds) or 16.0,
 		},
 	}
 end

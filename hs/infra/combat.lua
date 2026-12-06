@@ -68,8 +68,9 @@ local function mapBodyOwner(handleToPlayer, bodyId, playerId)
 	handleToPlayer[bodyId] = playerId
 
 	if type(GetBodyShapes) ~= "function" then return end
-	local okShapes, shapes = pcall(GetBodyShapes, bodyId)
-	if not okShapes or type(shapes) ~= "table" then return end
+	if type(IsHandleValid) == "function" and not IsHandleValid(bodyId) then return end
+	local shapes = GetBodyShapes(bodyId)
+	if type(shapes) ~= "table" then return end
 	for i = 1, #shapes do
 		local sid = tonumber(shapes[i]) or 0
 		if sid > 0 then
@@ -89,22 +90,21 @@ local function buildAttackerHandleMap(state)
 			handleToPlayer[pid] = pid
 
 			if type(GetPlayerBodies) == "function" then
-				local ok, bodies = pcall(GetPlayerBodies, pid)
-				if ok and type(bodies) == "table" then
+				local bodies = GetPlayerBodies(pid)
+				if type(bodies) == "table" then
 					for j = 1, #bodies do
 						mapBodyOwner(handleToPlayer, bodies[j], pid)
 					end
 				end
 			end
 
-				if type(GetPlayerVehicle) == "function" then
-				local okVeh, veh = pcall(GetPlayerVehicle, pid)
-				veh = okVeh and (tonumber(veh) or 0) or 0
+			if type(GetPlayerVehicle) == "function" then
+				local veh = tonumber(GetPlayerVehicle(pid)) or 0
 				if veh > 0 then
 					handleToPlayer[veh] = pid
 					if type(GetVehicleBodies) == "function" then
-						local okBodies, vBodies = pcall(GetVehicleBodies, veh)
-						if okBodies and type(vBodies) == "table" then
+						local vBodies = GetVehicleBodies(veh)
+						if type(vBodies) == "table" then
 							for j = 1, #vBodies do
 								mapBodyOwner(handleToPlayer, vBodies[j], pid)
 							end
@@ -133,25 +133,27 @@ local function resolveAttackerPlayer(attacker, handleToPlayer)
 		return id
 	end
 
+	local validHandle = (type(IsHandleValid) ~= "function") or IsHandleValid(id)
+	if not validHandle then
+		return 0
+	end
+
 	if type(GetBodyPlayer) == "function" then
-		local ok, pid = pcall(GetBodyPlayer, id)
-		pid = ok and (tonumber(pid) or 0) or 0
+		local pid = tonumber(GetBodyPlayer(id)) or 0
 		if pid > 0 and HS.infra.players.isValid(pid) then
 			return pid
 		end
 	end
 
 	if type(GetShapeBody) == "function" then
-		local okBody, bodyId = pcall(GetShapeBody, id)
-		bodyId = okBody and (tonumber(bodyId) or 0) or 0
+		local bodyId = tonumber(GetShapeBody(id)) or 0
 		if bodyId > 0 then
 			local mappedBody = tonumber(handleToPlayer and handleToPlayer[bodyId]) or 0
 			if mappedBody > 0 and HS.infra.players.isValid(mappedBody) then
 				return mappedBody
 			end
 			if type(GetBodyPlayer) == "function" then
-				local okPid, pid = pcall(GetBodyPlayer, bodyId)
-				pid = okPid and (tonumber(pid) or 0) or 0
+				local pid = tonumber(GetBodyPlayer(bodyId)) or 0
 				if pid > 0 and HS.infra.players.isValid(pid) then
 					return pid
 				end
@@ -199,33 +201,28 @@ local function pullHurtAttribution(state, handleToPlayer, nowT, hurtsOut)
 	if type(GetEventCount) ~= "function" or type(GetEvent) ~= "function" then
 		return attackerByVictim
 	end
-	local ok, count = pcall(GetEventCount, "playerhurt")
-	if not ok or type(count) ~= "number" then
-		return attackerByVictim
-	end
+	local count = tonumber(GetEventCount("playerhurt")) or 0
 	for i = 1, count do
-		local okEv, victim, before, after, attacker = pcall(GetEvent, "playerhurt", i)
-		if okEv then
-			local b = tonumber(before) or 0
-			local a = tonumber(after) or 0
-			local v = tonumber(victim) or 0
-			if v > 0 and a < b then
-				local resolved = resolveAttackerPlayer(attacker, handleToPlayer)
-				if type(hurtsOut) == "table" and state and state.players and state.players[v] then
-					hurtsOut[#hurtsOut + 1] = {
-						victimId = v,
-						attackerId = math.max(0, resolved),
-						before = b,
-						after = a,
-					}
-				end
-				if resolved > 0 then
-					attackerByVictim[v] = resolved
-					C._recentDamageByVictim[v] = {
-						attacker = resolved,
-						t = nowT,
-					}
-				end
+		local victim, before, after, attacker = GetEvent("playerhurt", i)
+		local b = tonumber(before) or 0
+		local a = tonumber(after) or 0
+		local v = tonumber(victim) or 0
+		if v > 0 and a < b then
+			local resolved = resolveAttackerPlayer(attacker, handleToPlayer)
+			if type(hurtsOut) == "table" and state and state.players and state.players[v] then
+				hurtsOut[#hurtsOut + 1] = {
+					victimId = v,
+					attackerId = math.max(0, resolved),
+					before = b,
+					after = a,
+				}
+			end
+			if resolved > 0 then
+				attackerByVictim[v] = resolved
+				C._recentDamageByVictim[v] = {
+					attacker = resolved,
+					t = nowT,
+				}
 			end
 		end
 	end
@@ -242,22 +239,17 @@ local function pullEngineDeathEvents(state, out, handleToPlayer, hurtAttackerByV
 	if type(GetEventCount) ~= "function" or type(GetEvent) ~= "function" then
 		return false
 	end
-	local ok, count = pcall(GetEventCount, "playerdied")
-	if not ok or type(count) ~= "number" then
-		return false
-	end
+	local count = tonumber(GetEventCount("playerdied")) or 0
 	for i = 1, count do
-		local okEv, victim, attacker, _point, _impulse, cause = pcall(GetEvent, "playerdied", i)
-		if okEv then
-			local v = tonumber(victim) or 0
-			if v > 0 and state and state.players and state.players[v] then
-				local resolved = resolveAttackerPlayer(attacker, handleToPlayer)
-				local fallback = tonumber(hurtAttackerByVictim[v]) or sampleRecentAttacker(v, nowT)
-				if (resolved <= 0 or resolved == v) and fallback > 0 and fallback ~= v then
-					resolved = fallback
-				end
-				append(out, v, resolved, cause)
+		local victim, attacker, _point, _impulse, cause = GetEvent("playerdied", i)
+		local v = tonumber(victim) or 0
+		if v > 0 and state and state.players and state.players[v] then
+			local resolved = resolveAttackerPlayer(attacker, handleToPlayer)
+			local fallback = tonumber(hurtAttackerByVictim[v]) or sampleRecentAttacker(v, nowT)
+			if (resolved <= 0 or resolved == v) and fallback > 0 and fallback ~= v then
+				resolved = fallback
 			end
+			append(out, v, resolved, cause)
 		end
 	end
 	return count > 0

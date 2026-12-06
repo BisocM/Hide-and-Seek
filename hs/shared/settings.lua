@@ -25,6 +25,8 @@ function S.defaults()
 		hiderAbilitiesEnabled = true,
 		healthRegenEnabled = true,
 		mapDisabled = true,
+		autoTauntSeconds = 0,
+		seekerSuperstrength = true,
 	}
 end
 
@@ -166,6 +168,8 @@ function S.normalize(input, base)
 		hiderAbilitiesEnabled = boolField("hiderAbilitiesEnabled"),
 		healthRegenEnabled = boolField("healthRegenEnabled"),
 		mapDisabled = boolField("mapDisabled"),
+		autoTauntSeconds = clamp(input.autoTauntSeconds ~= nil and input.autoTauntSeconds or base.autoTauntSeconds, 0, 120),
+		seekerSuperstrength = boolField("seekerSuperstrength"),
 	}
 
 	if out.tagOnlyMode then
@@ -190,8 +194,8 @@ end
 function S.schema()
 	local lang = "en"
 	if HS and HS.i18n and type(HS.i18n.detect) == "function" then
-		local ok, v = pcall(HS.i18n.detect)
-		if ok and type(v) == "string" and v ~= "" then
+		local v = HS.i18n.detect()
+		if type(v) == "string" and v ~= "" then
 			lang = v
 		end
 	end
@@ -237,6 +241,8 @@ function S.schema()
 				{ key = p .. "hiderAbilitiesEnabled", label = t("hs.settings.hiderAbilitiesEnabled.label"), info = t("hs.settings.hiderAbilitiesEnabled.info"), default = d.hiderAbilitiesEnabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 				{ key = p .. "healthRegenEnabled", label = t("hs.settings.healthRegenEnabled.label"), info = t("hs.settings.healthRegenEnabled.info"), default = d.healthRegenEnabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 				{ key = p .. "mapDisabled", label = t("hs.settings.mapDisabled.label"), info = t("hs.settings.mapDisabled.info"), default = d.mapDisabled and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
+				{ key = p .. "autoTauntSeconds", label = t("hs.settings.autoTauntSeconds.label"), info = t("hs.settings.autoTauntSeconds.info"), default = d.autoTauntSeconds, options = { { label = t("hs.common.off"), value = 0 }, { label = "30s", value = 30 }, { label = "45s", value = 45 }, { label = "60s", value = 60 } } },
+				{ key = p .. "seekerSuperstrength", label = t("hs.settings.seekerSuperstrength.label"), info = t("hs.settings.seekerSuperstrength.info"), default = d.seekerSuperstrength and 1 or 0, options = { { label = t("hs.common.on"), value = 1 }, { label = t("hs.common.off"), value = 0 } } },
 			},
 		},
 	}
@@ -289,6 +295,93 @@ function S.ensureSavegameDefaults(persist)
 	ns.ensureInt("hiderAbilitiesEnabled", d.hiderAbilitiesEnabled and 1 or 0)
 	ns.ensureInt("healthRegenEnabled", d.healthRegenEnabled and 1 or 0)
 	ns.ensureInt("mapDisabled", d.mapDisabled and 1 or 0)
+	ns.ensureFloat("autoTauntSeconds", d.autoTauntSeconds)
+	ns.ensureInt("seekerSuperstrength", d.seekerSuperstrength and 1 or 0)
+end
+
+--- @param schema table The settings schema returned by S.schema()
+--- @param fullKey string The full persistence key for the setting
+--- @param rawVal number|string The serialized option value to match
+--- @return number The matching 1-based option index, or 1 if not found
+local function findOptionIndex(schema, fullKey, rawVal)
+	local rawNum = tonumber(rawVal)
+	local rawStr = tostring(rawVal)
+	for i = 1, #schema do
+		local items = schema[i] and schema[i].items or {}
+		for j = 1, #items do
+			local item = items[j]
+			if item and item.key == fullKey and type(item.options) == "table" then
+				for k = 1, #item.options do
+					local optVal = item.options[k].value
+					if tostring(optVal) == rawStr then
+						return k
+					end
+					local optNum = tonumber(optVal)
+					if rawNum ~= nil and optNum ~= nil and math.abs(optNum - rawNum) < 0.001 then
+						return k
+					end
+				end
+				return S.defaultIndex(item)
+			end
+		end
+	end
+	return 1
+end
+
+--- @summary Write normalized match settings and matching stepper indices to persistent storage.
+--- @param persist table|nil The persistence provider, defaults to HS.persist
+--- @param settings table The normalized settings table to persist
+--- @return boolean True if written successfully
+function S.writeSavegameSettings(persist, settings)
+	local P = persist or HS.persist
+	if not P or not P.ns or type(settings) ~= "table" then return false end
+
+	local norm = S.normalize(settings, S.defaults())
+	local ns = P.ns(S.savePrefix)
+	local schema = S.schema()
+
+	local rotNum = 1
+	if norm.teamRotation == "shuffle" then
+		rotNum = 2
+	elseif norm.teamRotation == "none" then
+		rotNum = 0
+	end
+
+	local values = {
+		hideSeconds = norm.hideSeconds,
+		seekSeconds = norm.seekSeconds,
+		intermissionSeconds = norm.intermissionSeconds,
+		roundsToPlay = norm.roundsToPlay,
+		infectionMode = norm.infectionMode and 1 or 0,
+		teamRotation = rotNum,
+		maxTeamDiff = norm.maxTeamDiff,
+		seekerGraceSeconds = norm.seekerGraceSeconds,
+		tagRangeMeters = norm.tagRangeMeters,
+		taggingEnabled = norm.taggingEnabled and 1 or 0,
+		tagOnlyMode = norm.tagOnlyMode and 1 or 0,
+		allowHidersKillSeekers = norm.allowHidersKillSeekers and 1 or 0,
+		hiderAbilitiesEnabled = norm.hiderAbilitiesEnabled and 1 or 0,
+		healthRegenEnabled = norm.healthRegenEnabled and 1 or 0,
+		mapDisabled = norm.mapDisabled and 1 or 0,
+		autoTauntSeconds = norm.autoTauntSeconds,
+		seekerSuperstrength = norm.seekerSuperstrength and 1 or 0,
+	}
+
+	for field, rawVal in pairs(values) do
+		local fullKey = S.savePrefix .. field
+		local idx = findOptionIndex(schema, fullKey, rawVal)
+		ns.setString(field, tostring(rawVal))
+		ns.setInt(field .. ".index", idx)
+	end
+
+	if type(norm.abilitiesConfig) == "table" and HS.abilities_config and HS.abilities_config.writePersist then
+		HS.abilities_config.writePersist(P, norm.abilitiesConfig)
+	end
+	if type(norm.loadout) == "table" and HS.loadout and HS.loadout.writePersist then
+		HS.loadout.writePersist(P, norm.loadout)
+	end
+
+	return true
 end
 
 --- @summary Read all settings from persistent storage into a payload for match start.
@@ -317,16 +410,26 @@ function S.readHostStartPayload(persist)
 		hiderAbilitiesEnabled = readBool01(ns, "hiderAbilitiesEnabled", d.hiderAbilitiesEnabled),
 		healthRegenEnabled = readBool01(ns, "healthRegenEnabled", d.healthRegenEnabled),
 		mapDisabled = readBool01(ns, "mapDisabled", d.mapDisabled),
+		autoTauntSeconds = readNumber(ns, "autoTauntSeconds", d.autoTauntSeconds),
+		seekerSuperstrength = readBool01(ns, "seekerSuperstrength", d.seekerSuperstrength),
 	}
 
 	if HS.loadout and HS.loadout.readPersist then
 		-- Loadout config is managed separately from the fixed settings schema.
-		-- No discovery here: if the host hasn't configured it, keep payload small.
+		-- Preserve infiniteAmmo and saved tool assignments even when restrictions
+		-- are toggled off so settings normalization never wipes them.
 		local lo = HS.loadout.readPersist(P, { discoverIfMissing = false })
-		if lo and lo.enabled == true then
+		if type(lo) == "table" and (lo.enabled == true or lo.infiniteAmmo == true or (type(lo.tools) == "table" and #lo.tools > 0)) then
 			payload.loadout = lo
 		else
-			payload.loadout = { enabled = false }
+			payload.loadout = { enabled = false, infiniteAmmo = false }
+		end
+	end
+
+	if HS.abilities_config and HS.abilities_config.readPersist then
+		local abCfg = HS.abilities_config.readPersist(P)
+		if type(abCfg) == "table" then
+			payload.abilitiesConfig = abCfg
 		end
 	end
 

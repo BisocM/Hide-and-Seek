@@ -98,21 +98,22 @@ end
 --- @param vm table The match view model
 --- @return nil
 local function syncSetupUiState(vm)
-	if type(shared) ~= "table" or type(vm) ~= "table" then
+	if type(vm) ~= "table" then
 		return
 	end
 
-	shared._hud = shared._hud or {}
 	local inSetup = tostring(vm.phase or "") == HS.const.PHASE_SETUP
 	local setupState = tostring(vm.uiHints and vm.uiHints.setupState or "waiting")
-	shared._hud.gameIsSetup = (not inSetup) or setupState == "countdown" or setupState == "locked" or setupState == "done"
+	if type(_hud) == "table" then
+		_hud.gameIsSetup = (not inSetup) or setupState == "countdown" or setupState == "locked" or setupState == "done"
+	end
 
-	shared._teamState = shared._teamState or {
+	client._teamUiState = client._teamUiState or {
 		teams = {},
 		state = _WAITING or 1,
 		maxDiff = 1,
 	}
-	local ts = shared._teamState
+	local ts = client._teamUiState
 	ts.teams = ts.teams or {}
 
 	for i = 1, 2 do
@@ -124,8 +125,7 @@ local function syncSetupUiState(vm)
 	end
 
 	ts.maxDiff = math.max(0, tonumber(vm.settings and vm.settings.maxTeamDiff) or 1)
-	if tostring(vm.phase or "") == HS.const.PHASE_SETUP then
-		local setupState = tostring(vm.uiHints and vm.uiHints.setupState or "waiting")
+	if inSetup then
 		if setupState == "countdown" then
 			ts.state = _COUNTDOWN or 2
 		elseif setupState == "locked" then
@@ -171,6 +171,42 @@ function P.init()
 	if HS.cli and HS.cli.feed and HS.cli.feed.init then
 		HS.cli.feed.init()
 	end
+	if HS.cli and HS.cli.smoke and HS.cli.smoke.reset then
+		HS.cli.smoke.reset()
+	end
+	if HS.cli and HS.cli.footprints and HS.cli.footprints.reset then
+		HS.cli.footprints.reset()
+	end
+	P._lastRound = 0
+end
+
+--- @summary Clean up client-side overrides and presentation state when unloading the gamemode.
+--- @return nil
+function P.destroy()
+	P._vfx = {}
+	if type(SetBool) == "function" then
+		SetBool("game.disablemap", false)
+		SetBool("game.disablepause", false)
+	end
+	if type(_hud) == "table" then
+		_hud.bannerQueue = {}
+		if type(_hud.settings) == "table" then
+			_hud.settings.visible = false
+			_hud.settings.animation = 0.0
+		end
+	end
+	if HS.cli and HS.cli.mimic and HS.cli.mimic.cleanup then
+		HS.cli.mimic.cleanup()
+	end
+	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.init then
+		HS.cli.admin_menu.init()
+	end
+	if HS.cli and HS.cli.smoke and HS.cli.smoke.reset then
+		HS.cli.smoke.reset()
+	end
+	if HS.cli and HS.cli.footprints and HS.cli.footprints.reset then
+		HS.cli.footprints.reset()
+	end
 end
 
 --- @summary Process all client-side tick logic including controllers, HUD, and VFX cleanup.
@@ -183,12 +219,24 @@ function P.tick(dt, ctx)
 	if vm then
 		syncSetupUiState(vm)
 
-		-- Enforce map restriction: disable the map for all players when
-		-- the "Disable map" setting is on and the round is actively in play.
+		local curRound = tonumber(vm.round) or 0
+		if curRound ~= (tonumber(P._lastRound) or 0) or vm.phase == HS.const.PHASE_SETUP then
+			P._lastRound = curRound
+			if HS.cli and HS.cli.smoke and HS.cli.smoke.reset then
+				HS.cli.smoke.reset()
+			end
+			if HS.cli and HS.cli.footprints and HS.cli.footprints.reset then
+				HS.cli.footprints.reset()
+			end
+		end
+
+		-- Disable Teardown's Tab map during setup, round intermission (forced scoreboard),
+		-- admin menu, or active play whenever the "Disable map" setting is enabled.
 		local inPlay = vm.phase == HS.const.PHASE_HIDING or vm.phase == HS.const.PHASE_SEEKING
-		local mapOff = inPlay
-			and vm.me and not vm.me.spectating
-			and vm.settings and vm.settings.mapDisabled == true
+		local adminOpen = HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.isOpen and HS.cli.admin_menu.isOpen() == true
+		local mapOff = (not inPlay)
+			or adminOpen
+			or (vm.settings and vm.settings.mapDisabled == true)
 		SetBool("game.disablemap", mapOff == true)
 
 		if HS.cli and HS.cli.spectate and HS.cli.spectate.tick then
@@ -199,6 +247,9 @@ function P.tick(dt, ctx)
 		end
 		if HS.cli and HS.cli.abilities and HS.cli.abilities.tick then
 			HS.cli.abilities.tick(dt, ctx, vm)
+		end
+		if HS.cli and HS.cli.footprints and HS.cli.footprints.tick then
+			HS.cli.footprints.tick(dt)
 		end
 		if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.tick then
 			HS.cli.admin_menu.tick(dt, ctx, vm)
@@ -244,8 +295,14 @@ function P.draw(ctx)
 		if HS.cli and HS.cli.abilities and HS.cli.abilities.draw then
 			HS.cli.abilities.draw(ctx, vm)
 		end
+		if HS.cli and HS.cli.footprints and HS.cli.footprints.drawOverlay then
+			HS.cli.footprints.drawOverlay()
+		end
 	end
 
+	if HS.cli and HS.cli.scoreboard and HS.cli.scoreboard.draw then
+		HS.cli.scoreboard.draw(ctx, vm)
+	end
 	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.draw then
 		HS.cli.admin_menu.draw(dt, ctx, vm)
 	end
@@ -309,6 +366,32 @@ function client.hs_victory(winner)
 	if HS.cli and HS.cli.toast and HS.cli.toast.show then
 		HS.cli.toast.show(text, 2.4)
 	end
+	-- Spawn celebratory firework bursts above surviving players of the winning team.
+	if HS.cli and HS.cli.abilities and HS.cli.abilities.enqueueVfx then
+		local winTeam = 0
+		if winner == HS.const.WIN_SEEKERS then
+			winTeam = HS.const.TEAM_SEEKERS
+		elseif winner == HS.const.WIN_HIDERS then
+			winTeam = HS.const.TEAM_HIDERS
+		end
+		if winTeam > 0 then
+			local sh = HS.select and HS.select.shared and HS.select.shared() or nil
+			local teamOf = sh and sh.players and sh.players.teamOf or {}
+			local outOf = sh and sh.players and sh.players.outOf or {}
+			local spawned = 0
+			for _, pid in ipairs(sortedIdsFromMap(teamOf)) do
+				if spawned < 4 and tonumber(teamOf[pid]) == winTeam and outOf[pid] ~= true
+					and type(IsPlayerValid) == "function" and IsPlayerValid(pid)
+				then
+					local tr = GetPlayerTransform(pid)
+					if type(tr) == "table" and type(tr.pos) == "table" then
+						HS.cli.abilities.enqueueVfx("victory_burst", tr.pos, Vec(winTeam, 1, 0), tr.pos, pid)
+						spawned = spawned + 1
+					end
+				end
+			end
+		end
+	end
 end
 
 --- @summary Handle a feed event for a player elimination.
@@ -339,19 +422,34 @@ end
 --- @param _sourcePlayerId number The player who triggered the ability
 --- @return nil
 function client.hs_abilityVfx(abilityId, x, y, z, _dx, _dy, _dz, _x2, _y2, _z2, _sourcePlayerId)
+	local id = tostring(abilityId or "")
 	if HS.cli and HS.cli.abilities and HS.cli.abilities.enqueueVfx then
 		HS.cli.abilities.enqueueVfx(
-			tostring(abilityId or ""),
+			id,
 			Vec(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0),
 			Vec(tonumber(_dx) or 0, tonumber(_dy) or 0, tonumber(_dz) or 0),
 			Vec(tonumber(_x2) or 0, tonumber(_y2) or 0, tonumber(_z2) or 0),
 			tonumber(_sourcePlayerId) or 0
 		)
 	end
-	P._vfx[#P._vfx + 1] = {
-		abilityId = tostring(abilityId or ""),
-		pos = Vec(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0),
-		untilAt = now() + 0.12,
-	}
-	trimQueue(P._vfx, 18)
+	local hasImpl = HS.cli and HS.cli.abilities and HS.cli.abilities.impl and HS.cli.abilities.impl[id] ~= nil
+	if not hasImpl then
+		P._vfx[#P._vfx + 1] = {
+			abilityId = id,
+			pos = Vec(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0),
+			untilAt = now() + 0.12,
+		}
+		trimQueue(P._vfx, 18)
+	end
+end
+
+--- @summary Handle a targeted footprint scan event delivered from the server.
+--- @param points table|nil Array of footprint point samples
+--- @param duration number|nil Scan display duration in seconds
+--- @param maxAge number|nil Maximum footprint age in seconds
+--- @return nil
+function client.hs_footprintScan(points, duration, maxAge)
+	if HS.cli and HS.cli.footprints and HS.cli.footprints.setScan then
+		HS.cli.footprints.setScan(points, duration, maxAge)
+	end
 end

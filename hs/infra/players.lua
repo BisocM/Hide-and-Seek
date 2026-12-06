@@ -59,13 +59,10 @@ function P.name(playerId)
 	if HS.engine and HS.engine.playerName then
 		return HS.engine.playerName(playerId)
 	end
-	if type(GetPlayerName) == "function" then
-		local ok, n = pcall(GetPlayerName, playerId)
-		if ok then
-			n = tostring(n or "")
-			if n ~= "" and n ~= "?" and string.upper(n) ~= "UNKNOWN" then
-				return n
-			end
+	if P.isValid(playerId) and type(GetPlayerName) == "function" then
+		local n = tostring(GetPlayerName(playerId) or "")
+		if n ~= "" and n ~= "?" and string.upper(n) ~= "UNKNOWN" then
+			return n
 		end
 	end
 	return "P" .. tostring(playerId)

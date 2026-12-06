@@ -2,7 +2,6 @@
 
 HS = HS or {}
 HS.ui = HS.ui or {}
-#include "../../../shared/theme.lua"
 if HS.ui and HS.ui.theme and HS.ui.theme.applyGlobals then
 	HS.ui.theme.applyGlobals()
 end
@@ -57,31 +56,6 @@ function uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
 	end
 	UiPop()
 	return fits, displayedText
-end
-
---- @summary Draw constrained text with error highlighting for overflow debugging.
---- @param text string The text to draw
---- @param font string The font identifier
---- @param fontSize number The font size in pixels
---- @param maxWidth number Maximum width in pixels
---- @param maxLines number|nil Maximum number of lines allowed
---- @return nil
-function uiDrawTextConstrained(text, font, fontSize, maxWidth, maxLines)
-
-	local fits, displayedText = uiTextConstrained(text, font, fontSize, maxWidth, maxLines)
-	
-	UiPush()
-	UiFont(font, fontSize)
-	if maxLines and maxLines > 1 then
-		UiWordWrap(maxWidth)
-	end
-	if fits then
-		UiText(displayedText)
-	else
-		UiColor(1,0,0,1)
-		UiText(displayedText)
-	end
-	UiPop()
 end
 
 --- @summary Draw constrained text that always uses ellipsis when truncated.
@@ -340,63 +314,6 @@ function uiDrawTextPanel(message, alpha)
 	UiText(message)
 	UiPop()
 	UiPop()
-
-	UiPop()	
-end
-
-
---- @summary Draw a panel containing text and an image icon.
---- @param message string The message text to display
---- @param imageItem table Image descriptor with path and color fields
---- @param alpha number|nil Opacity of the panel
---- @return nil
-function uiDrawTextAndImagePanel(message, imageItem, alpha)
-	UiPush()
-
-		UiAlign("left top")
-
-		local a = 1
-		if alpha then
-			a = alpha
-		end
-
-		local gap = 10
-		local margin = 10
-
-		UiFont(FONT_BOLD, FONT_SIZE_30)
-		local w,h,x,y = UiGetTextSize(message)
-
-		local imgSize = 24
-
-		local panelHeight = 42
-		local panelWidth = w + gap + imgSize + 2*margin
-
-		UiTranslate(-panelWidth/2,0)
-
-		UiPush()
-		UiColor(0,0,0,0.75 * a)
-		UiRoundedRect(panelWidth, panelHeight, 8)
-		UiPop()
-
-		UiPush()
-		UiTranslate(10, panelHeight - 10)
-		
-		UiPush()
-		UiColor(1,1,1,a)
-		UiAlign("left bottom")
-		UiTranslate(0, y)
-		UiText(message)
-		UiPop()
-
-		UiPush()
-		UiAlign("left bottom")
-		UiTranslate(w + gap, 0)
-		UiFillImage(imageItem.path)
-		UiColor(imageItem.color[1], imageItem.color[2], imageItem.color[3], a)
-		UiRoundedRect(imgSize, imgSize, 2)
-		UiPop()
-
-		UiPop()
 
 	UiPop()	
 end

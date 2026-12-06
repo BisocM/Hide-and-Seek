@@ -56,7 +56,12 @@ I.strings = I.strings or {
 		["hs.toast.mimicUnavailable"] = "Mimic failed. Try another prop.",
 		["hs.toast.radarPing"] = "Closest hider: ~{distance}m",
 		["hs.toast.radarNoTarget"] = "No hiders detected.",
+		["hs.toast.footprintsFound"] = "Footprint trail detected ({count} prints)",
+		["hs.toast.footprintsNone"] = "No recent footprints nearby.",
+		["hs.toast.presetApplied"] = "Preset applied: {name}",
 		["hs.abilities.teamBoth"] = "Both",
+		["hs.ui.taunt.hint"] = "[{key}] Whistle",
+		["hs.ui.footprints.scanning"] = "TRACKING FOOTPRINTS",
 		["hs.ui.mimic.active"] = "Mimic mode active",
 		["hs.ui.mimic.confirm"] = "Press {key} again to transform into highlighted prop",
 		["hs.ui.mimic.cancel"] = "Press {key} again without a valid target to cancel",
@@ -84,11 +89,37 @@ I.strings = I.strings or {
 
 		["hs.ui.adminMenu.tabLoadout"] = "Loadout",
 		["hs.ui.adminMenu.tabAbilities"] = "Abilities",
+		["hs.ui.adminMenu.tabPresets"] = "Presets",
 		["hs.ui.adminMenu.abilitiesTitle"] = "Ability Configuration",
 		["hs.ui.adminMenu.abilityEnabled"] = "Enabled",
 		["hs.ui.adminMenu.abilityTeam"] = "Team",
 		["hs.ui.adminMenu.abilityCooldown"] = "Cooldown",
 		["hs.ui.adminMenu.resetAbilities"] = "Reset defaults",
+		["hs.ui.adminMenu.applyPreset"] = "Apply",
+		["hs.ui.adminMenu.activePreset"] = "Active",
+		["hs.ui.adminMenu.presetsNote"] = "Applies rules & ability balance. Takes effect immediately.",
+		["hs.ui.adminMenu.synced"] = "Saved",
+		["hs.ui.adminMenu.syncing"] = "Saving...",
+		["hs.ui.adminMenu.setAll"] = "Set all",
+		["hs.ui.adminMenu.enforcementHint"] = "Enforcement off — all players keep default tools.",
+
+		["hs.preset.classic.name"] = "Classic",
+		["hs.preset.classic.desc"] = "Standard Hide & Seek with balanced abilities and team swap.",
+		["hs.preset.infection.name"] = "Infection",
+		["hs.preset.infection.desc"] = "Caught hiders join the seekers. Faster mobility and tracking cooldowns.",
+		["hs.preset.stealth.name"] = "Stealth",
+		["hs.preset.stealth.desc"] = "No radar. Seekers hunt via footprints and whistles; hiders rely on invisibility and smoke.",
+
+		["hs.ui.scoreboard.title"] = "SCOREBOARD",
+		["hs.ui.scoreboard.player"] = "Player",
+		["hs.ui.scoreboard.tags"] = "Tags",
+		["hs.ui.scoreboard.kills"] = "Kills",
+		["hs.ui.scoreboard.survivals"] = "Surv",
+		["hs.ui.scoreboard.taunts"] = "Taunts",
+		["hs.ui.scoreboard.alive"] = "Alive",
+		["hs.ui.scoreboard.out"] = "Out",
+		["hs.ui.scoreboard.spectators"] = "Spectators",
+		["hs.ui.scoreboard.hint"] = "Hold TAB to toggle scoreboard",
 
 		["hs.ui.settings.title"] = "GAME MODE SETTINGS",
 		["hs.ui.settings.resetDefaults"] = "Reset to defaults",
@@ -140,6 +171,10 @@ I.strings = I.strings or {
 		["hs.settings.healthRegenEnabled.info"] = "Enable health regeneration for active players.",
 		["hs.settings.mapDisabled.label"] = "Disable map",
 		["hs.settings.mapDisabled.info"] = "Disable the in-game map for all players.",
+		["hs.settings.autoTauntSeconds.label"] = "Auto-whistle",
+		["hs.settings.autoTauntSeconds.info"] = "Periodically plays an audible whistle from alive hiders during Seeking (Off = manual T only).",
+		["hs.settings.seekerSuperstrength.label"] = "Seeker superstrength",
+		["hs.settings.seekerSuperstrength.info"] = "Seekers can lift (RMB) and throw (LMB) heavy objects and vehicles.",
 
 		["hs.ui.blind.title"] = "Seekers: WAIT",
 		["hs.ui.blind.subtitle"] = "Hiders are hiding. Time left: {time}",
@@ -205,7 +240,12 @@ I.strings = I.strings or {
 		["hs.toast.mimicUnavailable"] = "Маскировка не удалась. Выберите другой объект.",
 		["hs.toast.radarPing"] = "Ближайший прячущийся: ~{distance}м",
 		["hs.toast.radarNoTarget"] = "Прячущиеся не обнаружены.",
+		["hs.toast.footprintsFound"] = "Обнаружены следы ({count})",
+		["hs.toast.footprintsNone"] = "Свежих следов рядом нет.",
+		["hs.toast.presetApplied"] = "Пресет применён: {name}",
 		["hs.abilities.teamBoth"] = "Обе",
+		["hs.ui.taunt.hint"] = "[{key}] Свист",
+		["hs.ui.footprints.scanning"] = "ПОИСК СЛЕДОВ",
 		["hs.ui.mimic.active"] = "Режим маскировки активен",
 		["hs.ui.mimic.confirm"] = "Нажмите {key} ещё раз, чтобы превратиться в выделенный объект",
 		["hs.ui.mimic.cancel"] = "Нажмите {key} ещё раз без подходящей цели, чтобы отменить",
@@ -233,11 +273,37 @@ I.strings = I.strings or {
 
 		["hs.ui.adminMenu.tabLoadout"] = "Снаряжение",
 		["hs.ui.adminMenu.tabAbilities"] = "Способности",
+		["hs.ui.adminMenu.tabPresets"] = "Пресеты",
 		["hs.ui.adminMenu.abilitiesTitle"] = "Настройка способностей",
 		["hs.ui.adminMenu.abilityEnabled"] = "Включено",
 		["hs.ui.adminMenu.abilityTeam"] = "Команда",
 		["hs.ui.adminMenu.abilityCooldown"] = "Перезарядка",
 		["hs.ui.adminMenu.resetAbilities"] = "Сбросить",
+		["hs.ui.adminMenu.applyPreset"] = "Применить",
+		["hs.ui.adminMenu.activePreset"] = "Активен",
+		["hs.ui.adminMenu.presetsNote"] = "Применяет правила и баланс способностей.",
+		["hs.ui.adminMenu.synced"] = "Сохранено",
+		["hs.ui.adminMenu.syncing"] = "Сохранение...",
+		["hs.ui.adminMenu.setAll"] = "Все",
+		["hs.ui.adminMenu.enforcementHint"] = "Ограничение выкл — игроки используют обычное оружие.",
+
+		["hs.preset.classic.name"] = "Классика",
+		["hs.preset.classic.desc"] = "Стандартные прятки со сбалансированными способностями и сменой команд.",
+		["hs.preset.infection.name"] = "Заражение",
+		["hs.preset.infection.desc"] = "Пойманные прячущиеся становятся искателями. Ускоренная перезарядка способностей.",
+		["hs.preset.stealth.name"] = "Стелс",
+		["hs.preset.stealth.desc"] = "Без радара. Искатели выслеживают по следам и свисту; прячущиеся используют невидимость и дым.",
+
+		["hs.ui.scoreboard.title"] = "ТАБЛИЦА СЧЁТА",
+		["hs.ui.scoreboard.player"] = "Игрок",
+		["hs.ui.scoreboard.tags"] = "Метки",
+		["hs.ui.scoreboard.kills"] = "Убийства",
+		["hs.ui.scoreboard.survivals"] = "Выжил",
+		["hs.ui.scoreboard.taunts"] = "Свист",
+		["hs.ui.scoreboard.alive"] = "Жив",
+		["hs.ui.scoreboard.out"] = "Выбыл",
+		["hs.ui.scoreboard.spectators"] = "Наблюдатели",
+		["hs.ui.scoreboard.hint"] = "Удерживайте TAB для таблицы счёта",
 
 		["hs.ui.settings.title"] = "НАСТРОЙКИ РЕЖИМА",
 		["hs.ui.settings.resetDefaults"] = "Сбросить",
@@ -289,6 +355,10 @@ I.strings = I.strings or {
 		["hs.settings.healthRegenEnabled.info"] = "Включить регенерацию здоровья для активных игроков.",
 		["hs.settings.mapDisabled.label"] = "Отключить карту",
 		["hs.settings.mapDisabled.info"] = "Отключить игровую карту для всех игроков.",
+		["hs.settings.autoTauntSeconds.label"] = "Авто-свист",
+		["hs.settings.autoTauntSeconds.info"] = "Периодический свист живых прячущихся во время поиска (Выкл = только вручную на T).",
+		["hs.settings.seekerSuperstrength.label"] = "Суперсила искателей",
+		["hs.settings.seekerSuperstrength.info"] = "Искатели могут поднимать (ПКМ) и бросать (ЛКМ) тяжёлые объекты и машины.",
 
 		["hs.ui.blind.title"] = "Искатели: ЖДИТЕ",
 		["hs.ui.blind.subtitle"] = "Прячущиеся прячутся. Осталось: {time}",
@@ -321,8 +391,8 @@ local function detectLanguage()
 		return I.language
 	end
 	if type(I.detect) == "function" then
-		local ok, v = pcall(I.detect)
-		if ok and type(v) == "string" and v ~= "" then
+		local v = I.detect()
+		if type(v) == "string" and v ~= "" then
 			return v
 		end
 	end

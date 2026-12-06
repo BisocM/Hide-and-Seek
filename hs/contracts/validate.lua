@@ -86,6 +86,11 @@ function V.commandEnvelope(input)
 			return nil, "team_join command missing teamId"
 		end
 	end
+	if env.type == types.APPLY_PRESET then
+		if not isNonEmptyString(env.payload.presetId) then
+			return nil, "apply_preset command missing presetId"
+		end
+	end
 
 	return env, nil
 end
@@ -135,6 +140,12 @@ function V.eventEnvelope(input)
 		end
 		if payload.victimName ~= nil and type(payload.victimName) ~= "string" then
 			return nil, "feed_caught invalid victimName"
+		end
+	end
+	if env.type == types.FOOTPRINT_SCAN then
+		local payload = env.payload
+		if payload.points ~= nil and type(payload.points) ~= "table" then
+			return nil, "footprint_scan invalid points"
 		end
 	end
 
@@ -206,11 +217,17 @@ function V.snapshot(snapshot)
 	if not requireTableKey(players, "teamOf") then
 		return false, "snapshot.players.teamOf missing"
 	end
+	if not requireTableKey(players, "baseTeamOf") then
+		return false, "snapshot.players.baseTeamOf missing"
+	end
 	if not requireTableKey(players, "readyOf") then
 		return false, "snapshot.players.readyOf missing"
 	end
 	if not requireTableKey(players, "outOf") then
 		return false, "snapshot.players.outOf missing"
+	end
+	if not requireTableKey(players, "statsOf") then
+		return false, "snapshot.players.statsOf missing"
 	end
 
 	if not requireTableKey(abilities, "readyAt") then

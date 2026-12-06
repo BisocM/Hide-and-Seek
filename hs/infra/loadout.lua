@@ -167,7 +167,7 @@ local function restoreGlobalTools(cache)
 	end
 	if type(SetBool) == "function" then
 		for toolId in pairs(cache.globalOff) do
-			SetBool("game.tool." .. tostring(toolId) .. ".enabled", true)
+			SetBool("game.tool." .. tostring(toolId) .. ".enabled", true, true)
 		end
 	end
 	cache.globalOff = {}
@@ -201,6 +201,7 @@ local function deactivate(cache)
 	cache.active = false
 	cache.toolsKey = ""
 	cache.loggedActivation = false
+	cache.loggedInfiniteAmmo = false
 	cache.playerToolState = {}
 end
 
@@ -225,7 +226,7 @@ end
 function L.reset(state)
 	if type(state) ~= "table" then return end
 	local cache = ensureCache(state)
-	if cache.active then
+	if cache.active or next(cache.globalOff) ~= nil or next(cache.playerToolState) ~= nil then
 		deactivate(cache)
 	end
 end
@@ -312,7 +313,7 @@ function L.tick(state)
 			if toolId ~= "" and assignFor(loadout, toolId) == offAll then
 				-- Rewritten every tick on purpose: other mods (and Teardown's own
 				-- sandbox script) force-enable their tools from init/tick.
-				SetBool("game.tool." .. toolId .. ".enabled", false)
+				SetBool("game.tool." .. toolId .. ".enabled", false, true)
 				cache.globalOff[toolId] = true
 			end
 		end

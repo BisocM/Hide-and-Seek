@@ -1,4 +1,3 @@
-
 HS = HS or {}
 HS.engine = HS.engine or {}
 local E = HS.engine
@@ -11,8 +10,7 @@ local function isFn(f) return type(f) == "function" end
 --- @return number The current time or 0 if unavailable
 function E.now()
 	if isFn(GetTime) then
-		local ok, t = pcall(GetTime)
-		if ok then return t end
+		return tonumber(GetTime()) or 0
 	end
 	return 0
 end
@@ -21,8 +19,7 @@ end
 --- @return number The time step or 0 if unavailable
 function E.timeStep()
 	if isFn(GetTimeStep) then
-		local ok, t = pcall(GetTimeStep)
-		if ok then return t end
+		return tonumber(GetTimeStep()) or 0
 	end
 	return 0
 end
@@ -31,16 +28,10 @@ end
 --- @return number The language ID or 0 if unavailable
 function E.languageId()
 	if isFn(UiGetLanguage) then
-		local ok, v = pcall(UiGetLanguage)
-		if ok then
-			return tonumber(v) or 0
-		end
+		return tonumber(UiGetLanguage()) or 0
 	end
 	if isFn(GetInt) then
-		local ok, v = pcall(GetInt, "options.language")
-		if ok then
-			return tonumber(v) or 0
-		end
+		return tonumber(GetInt("options.language")) or 0
 	end
 	return 0
 end
@@ -57,19 +48,17 @@ end
 --- @return boolean True if the player is the host
 function E.isPlayerHost(playerId)
 	playerId = tonumber(playerId) or 0
-	if playerId <= 0 or not isFn(IsPlayerHost) then
+	if playerId <= 0 or not isFn(IsPlayerHost) or not E.isPlayerValid(playerId) then
 		return false
 	end
-	local ok, v = pcall(IsPlayerHost, playerId)
-	return ok and v == true
+	return IsPlayerHost(playerId) == true
 end
 
 --- @summary Get the local player's ID.
 --- @return number The local player ID or 0 if unavailable
 function E.localPlayerId()
 	if isFn(GetLocalPlayer) then
-		local ok, pid = pcall(GetLocalPlayer)
-		if ok then return tonumber(pid) or 0 end
+		return tonumber(GetLocalPlayer()) or 0
 	end
 	return 0
 end
@@ -81,9 +70,8 @@ function E.playerName(playerId)
 	playerId = tonumber(playerId) or 0
 	if playerId <= 0 then return "?" end
 	if not isFn(GetPlayerName) then return "?" end
-	local ok, name = pcall(GetPlayerName, playerId)
-	if ok then
-		local s = tostring(name or "")
+	if E.isPlayerValid(playerId) then
+		local s = tostring(GetPlayerName(playerId) or "")
 		if s ~= "" and s ~= "?" and string.upper(s) ~= "UNKNOWN" then
 			return s
 		end
@@ -95,30 +83,40 @@ end
 --- @param teamId number The team identifier
 --- @return table RGBA color as {r, g, b, a} defaulting to white
 function E.teamColor(teamId)
-	if isFn(teamsGetColor) then
-		local c = teamsGetColor(teamId)
-		if type(c) == "table" then
-			return c
-		end
+	local themeColors = HS.ui and HS.ui.theme and HS.ui.theme.color or nil
+	local seekersId = (HS.const and HS.const.TEAM_SEEKERS) or 1
+	local hidersId = (HS.const and HS.const.TEAM_HIDERS) or 2
+	if teamId == seekersId then
+		return (themeColors and themeColors.team2) or { 0.8, 0.25, 0.2, 1 }
+	end
+	if teamId == hidersId then
+		return (themeColors and themeColors.team1) or { 0.2, 0.55, 0.8, 1 }
 	end
 	return { 1, 1, 1, 1 }
 end
 
---- @summary Check if an input action was pressed this frame.
---- @param action string The input action name
+--- @summary Check if an input action or key was pressed this frame.
+--- @param action string The input action or key name
 --- @return boolean True if the action was pressed
 function E.inputPressed(action)
 	if not isFn(InputPressed) then return false end
-	local ok, v = pcall(InputPressed, action)
-	return ok and v == true
+	return InputPressed(action) == true
+end
+
+--- @summary Check if an input action or key is currently held down.
+--- @param action string The input action or key name
+--- @return boolean True if the action is currently down
+function E.inputDown(action)
+	if not isFn(InputDown) then return false end
+	return InputDown(action) == true
 end
 
 --- @summary Get the last key pressed by the player.
 --- @return string The key name or empty string if unavailable
 function E.lastPressedKey()
 	if not isFn(InputLastPressedKey) then return "" end
-	local ok, v = pcall(InputLastPressedKey)
-	if ok and type(v) == "string" then return v end
+	local v = InputLastPressedKey()
+	if type(v) == "string" then return v end
 	return ""
 end
 
@@ -129,8 +127,7 @@ end
 --- @return boolean True if the button was clicked
 function E.pauseMenuButton(label, area, disabled)
 	if not isFn(PauseMenuButton) then return false end
-	local ok, v = pcall(PauseMenuButton, label, area, disabled)
-	return ok and v == true
+	return PauseMenuButton(label, area, disabled) == true
 end
 
 --- @summary Check whether an image asset exists at the given path.
@@ -138,8 +135,7 @@ end
 --- @return boolean True if the image exists
 function E.uiHasImage(path)
 	if not isFn(UiHasImage) then return false end
-	local ok, v = pcall(UiHasImage, path)
-	return ok and v == true
+	return UiHasImage(path) == true
 end
 
 --- @summary Get the width and height of an image asset.
@@ -148,11 +144,8 @@ end
 --- @return number height The image height in pixels
 function E.uiGetImageSize(path)
 	if not isFn(UiGetImageSize) then return 0, 0 end
-	local ok, w, h = pcall(UiGetImageSize, path)
-	if ok then
-		return tonumber(w) or 0, tonumber(h) or 0
-	end
-	return 0, 0
+	local w, h = UiGetImageSize(path)
+	return tonumber(w) or 0, tonumber(h) or 0
 end
 
 --- @summary Play a UI sound effect.
@@ -160,7 +153,8 @@ end
 --- @return boolean True if the sound was played successfully
 function E.uiSound(path)
 	if not isFn(UiSound) then return false end
-	return pcall(UiSound, path) == true
+	UiSound(path)
+	return true
 end
 
 --- @summary Get the camera transform for a player or the local player.
@@ -169,30 +163,45 @@ end
 function E.playerCameraTransform(playerId)
 	if not isFn(GetPlayerCameraTransform) then return nil end
 	if playerId == nil then
-		local ok, tr = pcall(GetPlayerCameraTransform)
-		return ok and tr or nil
+		return GetPlayerCameraTransform()
 	end
-	local ok, tr = pcall(GetPlayerCameraTransform, playerId)
-	return ok and tr or nil
+	if not E.isPlayerValid(playerId) then return nil end
+	return GetPlayerCameraTransform(playerId)
 end
 
 --- @summary Set the camera transform for the local player.
 --- @param tr table The camera transform to apply
 --- @return boolean True if the transform was set successfully
 function E.setCameraTransform(tr)
-	if not isFn(SetCameraTransform) then return false end
-	return pcall(SetCameraTransform, tr) == true
+	if not isFn(SetCameraTransform) or type(tr) ~= "table" then return false end
+	SetCameraTransform(tr)
+	return true
 end
 
---- @summary Invoke a function on a remote client.
---- @param targetPlayerId number The target player ID
+local _warnedUnknownClientCall = {}
+
+--- @summary Invoke an allowlisted function on a remote client.
+--- @param targetPlayerId number The target player ID (0 for broadcast)
 --- @param fnName string The function name to call
 --- @param ... any Additional arguments to pass
 --- @return boolean True if the call was dispatched successfully
 function E.clientCall(targetPlayerId, fnName, ...)
 	if not isFn(ClientCall) then return false end
-	ClientCall(targetPlayerId, fnName, ...)
-	return true
+
+	if fnName == "client.hs_event" then
+		local envelope = ...
+		-- NOTE: ClientCall MUST be called directly with a compile-time string literal.
+		ClientCall(targetPlayerId, "client.hs_event", envelope)
+		return true
+	end
+
+	if _warnedUnknownClientCall[fnName] ~= true then
+		_warnedUnknownClientCall[fnName] = true
+		if HS.log and HS.log.warn then
+			HS.log.warn("Blocked dynamic client call target", { fnName = tostring(fnName or "") })
+		end
+	end
+	return false
 end
 
 local _warnedUnknownServerCall = {}
@@ -231,21 +240,19 @@ end
 
 --- @summary Check whether a registry key exists.
 --- @param key string The registry key to check
---- @return boolean|nil True if key exists, false if not, nil on error
+--- @return boolean|nil True if key exists, false if not, nil if API unavailable
 function E.hasKey(key)
 	if not isFn(HasKey) then return nil end
-	local ok, v = pcall(HasKey, key)
-	if not ok then return nil end
-	return v == true
+	return HasKey(key) == true
 end
 
 --- @summary List all registry keys matching a prefix.
 --- @param prefix string The key prefix to search for
---- @return table|nil Array of matching keys or nil on error
+--- @return table|nil Array of matching keys or nil if unavailable
 function E.listKeys(prefix)
 	if not isFn(ListKeys) then return nil end
-	local ok, v = pcall(ListKeys, prefix)
-	if not ok or type(v) ~= "table" then return nil end
+	local v = ListKeys(prefix)
+	if type(v) ~= "table" then return nil end
 	return v
 end
 
@@ -255,8 +262,8 @@ end
 --- @return number The float value or default
 function E.getFloat(key, default)
 	if not isFn(GetFloat) then return tonumber(default) or 0 end
-	local ok, v = pcall(GetFloat, key)
-	if ok and v ~= nil then
+	local v = GetFloat(key)
+	if v ~= nil then
 		return tonumber(v) or (tonumber(default) or 0)
 	end
 	return tonumber(default) or 0
@@ -268,8 +275,8 @@ end
 --- @return number The integer value or default
 function E.getInt(key, default)
 	if not isFn(GetInt) then return math.floor(tonumber(default) or 0) end
-	local ok, v = pcall(GetInt, key)
-	if ok and v ~= nil then
+	local v = GetInt(key)
+	if v ~= nil then
 		return math.floor(tonumber(v) or (tonumber(default) or 0))
 	end
 	return math.floor(tonumber(default) or 0)
@@ -281,8 +288,8 @@ end
 --- @return string The string value or default
 function E.getString(key, default)
 	if not isFn(GetString) then return tostring(default or "") end
-	local ok, v = pcall(GetString, key)
-	if ok and v ~= nil then
+	local v = GetString(key)
+	if v ~= nil then
 		return tostring(v)
 	end
 	return tostring(default or "")
@@ -294,8 +301,8 @@ end
 --- @return boolean The boolean value or default
 function E.getBool(key, default)
 	if isFn(GetBool) then
-		local ok, v = pcall(GetBool, key)
-		if ok and v ~= nil then return v == true end
+		local v = GetBool(key)
+		if v ~= nil then return v == true end
 	end
 	return default == true
 end
@@ -306,7 +313,8 @@ end
 --- @return boolean True if the value was set successfully
 function E.setFloat(key, value)
 	if not isFn(SetFloat) then return false end
-	return pcall(SetFloat, key, tonumber(value) or 0) == true
+	SetFloat(key, tonumber(value) or 0)
+	return true
 end
 
 --- @summary Set an integer value in the registry.
@@ -315,7 +323,8 @@ end
 --- @return boolean True if the value was set successfully
 function E.setInt(key, value)
 	if not isFn(SetInt) then return false end
-	return pcall(SetInt, key, math.floor(tonumber(value) or 0)) == true
+	SetInt(key, math.floor(tonumber(value) or 0))
+	return true
 end
 
 --- @summary Set a string value in the registry.
@@ -324,7 +333,8 @@ end
 --- @return boolean True if the value was set successfully
 function E.setString(key, value)
 	if not isFn(SetString) then return false end
-	return pcall(SetString, key, tostring(value or "")) == true
+	SetString(key, tostring(value or ""))
+	return true
 end
 
 --- @summary Set a boolean value in the registry.
@@ -333,7 +343,8 @@ end
 --- @return boolean True if the value was set successfully
 function E.setBool(key, value)
 	if not isFn(SetBool) then return false end
-	return pcall(SetBool, key, value == true) == true
+	SetBool(key, value == true)
+	return true
 end
 
 --- @param t table The array to clear

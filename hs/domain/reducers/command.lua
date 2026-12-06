@@ -82,6 +82,13 @@ local function applyTagOutcome(st, seekerId, hiderId, reason, ctx)
 		}
 	end
 
+	if (reason or "tag") == "tag" and seekerId > 0 and seekerId ~= hiderId then
+		local sp = M.ensurePlayer(st, seekerId)
+		if sp and type(sp.stats) == "table" then
+			sp.stats.tags = (tonumber(sp.stats.tags) or 0) + 1
+		end
+	end
+
 	events[#events + 1] = E.clientFeed(
 		seekerId,
 		hiderId,
@@ -114,15 +121,8 @@ local function handleAbility(st, env, ctx)
 	if st.phase ~= HS.const.PHASE_HIDING and st.phase ~= HS.const.PHASE_SEEKING then
 		return events
 	end
-
-	-- Per-ability config from admin menu (if present).
-	local abCfgMap = st.settings and st.settings.abilitiesConfig
-		and type(st.settings.abilitiesConfig.perAbility) == "table"
-		and st.settings.abilitiesConfig.perAbility or nil
-	local abCfg = abCfgMap and type(abCfgMap[abilityId]) == "table" and abCfgMap[abilityId] or nil
-
-	-- Check per-ability enabled flag.
-	if abCfg and abCfg.enabled == false then
+	-- Frozen/blinded seekers cannot activate abilities during hiding phase.
+	if st.phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS then
 		return events
 	end
 
@@ -132,21 +132,17 @@ local function handleAbility(st, env, ctx)
 		return events
 	end
 
-	-- Team check: use per-ability config team if available, otherwise fall back
-	-- to the ability definition's team field and the global hiderAbilitiesEnabled setting.
-	if abCfg and abCfg.team ~= nil then
-		local AC = HS.abilities_config
-		if AC and AC.teamAllowed then
-			if not AC.teamAllowed(abCfg.team, p.team) then
-				return events
-			end
+	local AC = HS.abilities_config
+	if AC and AC.isAllowedForPlayer then
+		if not AC.isAllowedForPlayer(st.settings, def, p.team) then
+			return events
 		end
 	else
 		local defTeam = tonumber(def.team) or HS.const.TEAM_HIDERS
 		if p.team ~= defTeam then
 			return events
 		end
-		if defTeam == HS.const.TEAM_HIDERS and st.settings and st.settings.hiderAbilitiesEnabled == false then
+		if p.team == HS.const.TEAM_HIDERS and st.settings and st.settings.hiderAbilitiesEnabled == false then
 			return events
 		end
 	end
@@ -157,8 +153,10 @@ local function handleAbility(st, env, ctx)
 	local mimicId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop")
 	local superjumpId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.superjump) or "superjump")
 	local invisibilityId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility")
+	local footprintId = ((HS.abilities and HS.abilities.ids and HS.abilities.ids.footprintTrail) or "footprint_trail")
 	local mimicDef = abilityConfig(ctx, mimicId)
-	local mimicCooldownSeconds = math.max(0, tonumber(mimicDef and mimicDef.cooldownSeconds) or 0)
+	local mimicCooldownSeconds = (AC and AC.cooldownFor and AC.cooldownFor(st.settings, mimicDef))
+		or math.max(0, tonumber(mimicDef and mimicDef.cooldownSeconds) or 0)
 	local mimicState = p.abilities and p.abilities[mimicId] or nil
 	local function breakMimicByAbility()
 		if abilityId == mimicId then
@@ -176,7 +174,8 @@ local function handleAbility(st, env, ctx)
 		end
 	end
 
-	local cooldownSeconds = tonumber(abCfg and abCfg.cooldownSeconds or def.cooldownSeconds) or 0
+	local cooldownSeconds = (AC and AC.cooldownFor and AC.cooldownFor(st.settings, def))
+		or math.max(0, tonumber(def.cooldownSeconds) or 0)
 	if eventName == "use" then
 		if now < (tonumber(ab.readyAt) or 0) then
 			return events
@@ -189,6 +188,14 @@ local function handleAbility(st, env, ctx)
 				breakMimicByAbility()
 				ab.armedUntil = now + armSeconds
 				ab.readyAt = now + cooldownSeconds
+				events[#events + 1] = {
+					type = E.SRV_ABILITY_EXECUTE,
+					payload = {
+						playerId = env.playerId,
+						abilityId = abilityId,
+						event = eventName,
+					},
+				}
 			elseif abilityId == mimicId then
 				if (tonumber(ab.armedUntil) or 0) > now then
 					return events
@@ -219,6 +226,19 @@ local function handleAbility(st, env, ctx)
 			local durationSeconds = math.max(1.0, tonumber(def.cfg and def.cfg.durationSeconds) or 4.0)
 			breakMimicByAbility()
 			ab.armedUntil = now + durationSeconds
+			ab.readyAt = now + cooldownSeconds
+			events[#events + 1] = {
+				type = E.SRV_ABILITY_EXECUTE,
+				payload = {
+					playerId = env.playerId,
+					abilityId = abilityId,
+					event = eventName,
+				},
+			}
+		elseif abilityId == footprintId then
+			local scanDuration = math.max(1.0, tonumber(def.cfg and def.cfg.scanDurationSeconds) or 6.0)
+			breakMimicByAbility()
+			ab.armedUntil = now + scanDuration
 			ab.readyAt = now + cooldownSeconds
 			events[#events + 1] = {
 				type = E.SRV_ABILITY_EXECUTE,
@@ -300,6 +320,8 @@ function C.reduce(state, envelope, ctx)
 		p.team = teamId
 		if teamId == HS.const.TEAM_SEEKERS or teamId == HS.const.TEAM_HIDERS then
 			p.baseTeam = teamId
+		else
+			p.baseTeam = 0
 		end
 		p.ready = false
 		p.out = false
@@ -376,7 +398,9 @@ function C.reduce(state, envelope, ctx)
 	if ctype == T.UPDATE_ABILITIES_CONFIG then
 		if type(payload.abilitiesConfig) == "table" then
 			st.settings = st.settings or {}
-			st.settings.abilitiesConfig = M.clone(payload.abilitiesConfig)
+			local AC = HS.abilities_config
+			local normalized = (AC and AC.normalize and AC.normalize(payload.abilitiesConfig)) or M.clone(payload.abilitiesConfig)
+			st.settings.abilitiesConfig = M.clone(normalized)
 			if HS.log and HS.log.info then
 				HS.log.info("abilities config received by server", {
 					from = playerId,
@@ -393,6 +417,50 @@ function C.reduce(state, envelope, ctx)
 
 	if ctype == T.ABILITY then
 		appendAll(events, handleAbility(st, envelope, ctx))
+		return st, events
+	end
+
+	if ctype == T.TAUNT then
+		if st.phase ~= HS.const.PHASE_HIDING and st.phase ~= HS.const.PHASE_SEEKING then
+			return st, events
+		end
+		local p = M.ensurePlayer(st, playerId)
+		if not p or p.out == true or p.team ~= HS.const.TEAM_HIDERS then
+			return st, events
+		end
+		if now < (tonumber(p.tauntReadyAt) or 0) then
+			return st, events
+		end
+		local cd = tonumber(HS.const and HS.const.TAUNT_COOLDOWN_SECONDS) or 5.0
+		p.tauntReadyAt = now + cd
+		p.lastAutoTauntAt = now
+		p.stats.taunts = (tonumber(p.stats.taunts) or 0) + 1
+		local variant = ((playerId * 7 + p.stats.taunts * 13 + (tonumber(st.round) or 0) * 5) % 4) + 1
+		events[#events + 1] = {
+			type = E.SRV_TAUNT_EXECUTE,
+			payload = {
+				playerId = playerId,
+				variant = variant,
+				auto = false,
+			},
+		}
+		return st, events
+	end
+
+	if ctype == T.APPLY_PRESET then
+		local presetId = tostring(payload.presetId or "")
+		if presetId ~= "" and HS.presets and HS.presets.buildSettings then
+			local nextSettings, preset = HS.presets.buildSettings(presetId, st.settings)
+			if type(nextSettings) == "table" and type(preset) == "table" then
+				st.settings = nextSettings
+				events[#events + 1] = E.clientToast(
+					{ key = "hs.toast.presetApplied", params = { name = tostring(preset.nameKey or preset.id) } },
+					2.0,
+					nil,
+					0
+				)
+			end
+		end
 		return st, events
 	end
 

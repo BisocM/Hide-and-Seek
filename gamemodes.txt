@@ -1,4 +1,5 @@
 [Hide and Seek]
-description = "A multiplayer hide & seek game mode for Teardown with a sleek appearance."
+description = A multiplayer hide & seek game mode for Teardown with a sleek appearance.
 path = hs/main.lua
+preview = preview.jpg
 restart = true

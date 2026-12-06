@@ -1,5 +1,45 @@
 --- HUD settings panel — host game setup UI, stepper controls, tooltips.
---- Depends on globals: _hud, shared._hud, hsT (from hud_runtime.lua)
+--- Depends on globals: _hud, hsT (from hud_runtime.lua)
+
+HS = HS or {}
+HS.cli = HS.cli or {}
+
+--- @summary Check whether the pre-game host settings drawer is currently open.
+--- @return boolean True if the settings drawer is visible
+function HS.cli.isSettingsOpen()
+	return type(_hud) == "table" and type(_hud.settings) == "table" and _hud.settings.visible == true
+end
+
+--- @param item table Settings schema item with key, options, and default value
+--- @return number Resolved 1-based option index
+local function resolveSettingIndex(item)
+	local options = item and item.options or {}
+	if #options == 0 then return 1 end
+
+	local key = item.key
+	local hasKey = type(HasKey) == "function" and HasKey(key) or false
+	local savedVal = hasKey and GetString(key) or ""
+	local storedIdx = GetInt(key .. ".index")
+
+	if storedIdx >= 1 and storedIdx <= #options then
+		if not hasKey or savedVal == "" or tostring(options[storedIdx].value) == savedVal then
+			return storedIdx
+		end
+	end
+
+	if hasKey and savedVal ~= "" then
+		for i = 1, #options do
+			if tostring(options[i].value) == savedVal then
+				return i
+			end
+		end
+	end
+
+	if HS.settings and HS.settings.defaultIndex then
+		return HS.settings.defaultIndex(item)
+	end
+	return 1
+end
 
 --- @param key string The settings storage key
 --- @param title string Display title for the setting
@@ -59,15 +99,17 @@ end
 function _drawStepper(key, options, width, cyclic, focused)
 
 	local currentIdx = GetInt(key..".index")
-	if currentIdx == 0 then
+	if currentIdx < 1 then
 		currentIdx = 1
 		SetInt(key..".index", currentIdx)
-	end
-	if currentIdx > #options then
+	elseif currentIdx > #options then
 		currentIdx = #options
 		SetInt(key..".index", currentIdx)
 	end
-	SetString(key, options[currentIdx].value)
+	local optVal = tostring(options[currentIdx].value)
+	if GetString(key) ~= optVal then
+		SetString(key, optVal)
+	end
 
 	local isCyclic = cyclic
 
@@ -98,7 +140,7 @@ function _drawStepper(key, options, width, cyclic, focused)
 			end
 
 			SetInt(key..".index", currentIdx)
-			SetString(key, options[currentIdx].value)
+			SetString(key, tostring(options[currentIdx].value))
 		end
 	end
 
@@ -113,7 +155,7 @@ function _drawStepper(key, options, width, cyclic, focused)
 		end
 
 		SetInt(key..".index", currentIdx)
-		SetString(key, options[currentIdx].value)
+		SetString(key, tostring(options[currentIdx].value))
 	end
 
 
@@ -152,7 +194,7 @@ function _drawStepper(key, options, width, cyclic, focused)
 			end
 
 			SetInt(key..".index", currentIdx)
-			SetString(key, options[currentIdx].value)
+			SetString(key, tostring(options[currentIdx].value))
 		end
 	end
 
@@ -165,7 +207,7 @@ function _drawStepper(key, options, width, cyclic, focused)
 			currentIdx = 1
 		end
 		SetInt(key..".index", currentIdx)
-		SetString(key, options[currentIdx].value)
+		SetString(key, tostring(options[currentIdx].value))
 	end
 
 	UiPop()
@@ -229,7 +271,7 @@ function _drawSettings(settings)
 	UiTranslate(0, 10)
 	UiPop()
 
-	UiTranslate(0, 110)
+	UiTranslate(0, 88)
 	for i = 1, #settings do
 		if settings[i].title ~= nil and settings[i].title ~= "" then
 			UiPush()
@@ -243,7 +285,7 @@ function _drawSettings(settings)
 			UiRect(width-2*margin, 2)
 			UiPop()
 
-			UiTranslate(0, 60)
+			UiTranslate(0, 40)
 		end
 
 		for j = 1, #settings[i].items do
@@ -253,7 +295,7 @@ function _drawSettings(settings)
 			local item = settings[i].items[j]
 			_drawSettingsItemStepper(item.key, item.label, item.info, item.options, width - 2*margin, true)
 			UiPop()
-			UiTranslate(0, 32 + 10)
+			UiTranslate(0, 32 + 4)
 		end
 	end
 
@@ -276,7 +318,7 @@ function _drawSettings(settings)
 				local item = group.items[j]
 				local idx = defaultIndex(item)
 				SetInt(item.key..".index", idx)
-				SetString(item.key, item.options[idx].value)
+				SetString(item.key, tostring(item.options[idx].value))
 			end
 		end
 	end
@@ -298,7 +340,7 @@ end
 --- @summary Check if the game has been set up by the host.
 --- @return boolean
 function hudGameIsSetup()
-	return shared._hud.gameIsSetup
+	return type(_hud) == "table" and _hud.gameIsSetup == true
 end
 
 --- @summary Draw the host-only game setup UI and initialize settings.
@@ -321,31 +363,26 @@ function hudDrawGameSetup(settings)
 
 		local hasSettings = settings ~= nil
 
-		if hasSettings then
+		if hasSettings and not _hud.settings.initiated then
 			for i = 1, #settings do
 				local group = settings[i]
-					for j = 1, #group.items do
-						local item = group.items[j]
-
-						local options = item.options or {}
-						if #options > 0 then
-							local hasKey = type(HasKey) == "function" and HasKey(item.key) or false
-							if hasKey and not _hud.settings.initiated then
-								local index = GetInt(item.key .. ".index")
-								if index < 1 or index > #options then
-									index = 1
-								end
-								SetInt(item.key .. ".index", index)
-								SetString(item.key, options[index].value)
-							elseif not hasKey then
-								SetInt(item.key .. ".index", 1)
-								SetString(item.key, options[1].value)
-							end
+				for j = 1, #group.items do
+					local item = group.items[j]
+					local options = item.options or {}
+					if #options > 0 then
+						local index = resolveSettingIndex(item)
+						local val = tostring(options[index].value)
+						if GetInt(item.key .. ".index") ~= index then
+							SetInt(item.key .. ".index", index)
+						end
+						if GetString(item.key) ~= val then
+							SetString(item.key, val)
 						end
 					end
 				end
 			end
-		_hud.settings.initiated = true
+			_hud.settings.initiated = true
+		end
 
 		local width = 330
 		local height = 166

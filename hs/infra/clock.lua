@@ -11,8 +11,7 @@ function C.now()
 		return HS.engine.now()
 	end
 	if type(GetTime) == "function" then
-		local ok, t = pcall(GetTime)
-		if ok then return tonumber(t) or 0 end
+		return tonumber(GetTime()) or 0
 	end
 	return 0
 end

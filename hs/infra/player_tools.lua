@@ -13,22 +13,10 @@ local function log(msg, data)
 	end
 end
 
---- @param msg string The info message
---- @param data table|nil Optional structured data
---- @return nil
-local function logInfo(msg, data)
-	if HS.log and HS.log.info then
-		HS.log.info(msg, data)
-	end
-end
-
---- @param msg string The warning message
---- @param data table|nil Optional structured data
---- @return nil
-local function logWarn(msg, data)
-	if HS.log and HS.log.warn then
-		HS.log.warn(msg, data)
-	end
+--- @param playerId number The player ID to validate
+--- @return boolean True if player is valid
+local function isPlayerValid(playerId)
+	return HS.infra and HS.infra.players and HS.infra.players.isValid and HS.infra.players.isValid(playerId) == true
 end
 
 --- @summary Enable or disable a tool for a specific player.
@@ -40,16 +28,12 @@ function T.setEnabled(toolId, enabled, playerId)
 	enabled = enabled == true
 	toolId = tostring(toolId or "")
 	playerId = tonumber(playerId) or 0
-	if toolId == "" then return false end
-	if playerId <= 0 then return false end
+	if toolId == "" or not isPlayerValid(playerId) then return false end
+	if type(SetToolEnabled) ~= "function" then return false end
 
-	local ok = pcall(SetToolEnabled, toolId, enabled, playerId)
-	if ok then
-		log("SetToolEnabled", { tool = toolId, on = enabled, pid = playerId })
-		return true
-	end
-	logWarn("SetToolEnabled failed", { tool = toolId, on = enabled, pid = playerId })
-	return false
+	SetToolEnabled(toolId, enabled, playerId)
+	log("SetToolEnabled", { tool = toolId, on = enabled, pid = playerId })
+	return true
 end
 
 --- @summary Get the currently equipped tool for a player.
@@ -57,11 +41,10 @@ end
 --- @return string The equipped tool ID or empty string
 function T.getEquipped(playerId)
 	playerId = tonumber(playerId) or 0
-	if playerId <= 0 then return "" end
+	if not isPlayerValid(playerId) then return "" end
+	if type(GetPlayerTool) ~= "function" then return "" end
 
-	local ok, v = pcall(GetPlayerTool, playerId)
-	if not ok then return "" end
-	return tostring(v or "")
+	return tostring(GetPlayerTool(playerId) or "")
 end
 
 --- @summary Force-equip a tool for a player.
@@ -71,7 +54,7 @@ end
 function T.setEquipped(playerId, toolId)
 	playerId = tonumber(playerId) or 0
 	toolId = tostring(toolId or "")
-	if playerId <= 0 then return false end
+	if not isPlayerValid(playerId) then return false end
 
 	-- MP 2.0: parameter order is (toolId, playerId), not (playerId, toolId)
 	if type(SetPlayerTool) ~= "function" then return false end
@@ -89,10 +72,9 @@ function T.setAmmo(toolId, ammo, playerId)
 	toolId = tostring(toolId or "")
 	ammo = tonumber(ammo) or 0
 	playerId = tonumber(playerId) or 0
-	if toolId == "" then return false end
-	if playerId <= 0 then return false end
+	if toolId == "" or not isPlayerValid(playerId) then return false end
+	if type(SetToolAmmo) ~= "function" then return false end
 
 	SetToolAmmo(toolId, ammo, playerId)
 	return true
 end
-

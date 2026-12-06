@@ -200,14 +200,17 @@ function I.teamJoinAllowed(st, playerId, teamId)
 	local maxDiff = math.max(0, math.floor(rawMaxDiff))
 
 	local seekers, hiders, assigned, totalPlayers = projectedCounts(st, playerId, teamId)
+	-- With an odd total player count and maxTeamDiff == 0, allow a difference of 1
+	-- so the final player is not locked out of joining either team.
+	local effectiveMaxDiff = math.max(maxDiff, (tonumber(totalPlayers) or 0) % 2)
 	local currentDiff = math.abs(seekers - hiders)
-	if currentDiff <= maxDiff then
+	if currentDiff <= effectiveMaxDiff then
 		return true
 	end
 
-	-- Allow temporary imbalance if remaining unassigned players can still satisfy maxDiff.
+	-- Allow temporary imbalance if remaining unassigned players can still satisfy effectiveMaxDiff.
 	local unassigned = math.max(0, (tonumber(totalPlayers) or 0) - (tonumber(assigned) or 0))
-	local required = currentDiff - maxDiff
+	local required = currentDiff - effectiveMaxDiff
 	return required <= unassigned
 end
 
@@ -329,6 +332,8 @@ function I.beginRound(st, now)
 		if p then
 			p.out = false
 			p.ready = false
+			p.tauntReadyAt = 0
+			p.lastAutoTauntAt = tonumber(now) or 0
 			p.abilities = {}
 		end
 	end
@@ -355,6 +360,13 @@ function I.endRound(st, winner, now)
 	elseif st.lastWinner == HS.const.WIN_HIDERS then
 		st.scoreHiders = (tonumber(st.scoreHiders) or 0) + 1
 	end
+	for _, pid in ipairs(M.sortedPlayerIds(st)) do
+		local p = st.players[pid]
+		if p and p.team == HS.const.TEAM_HIDERS and p.out ~= true then
+			p.stats = p.stats or { tags = 0, kills = 0, survivals = 0, taunts = 0 }
+			p.stats.survivals = (tonumber(p.stats.survivals) or 0) + 1
+		end
+	end
 	events[#events + 1] = I.setPhase(st, HS.const.PHASE_INTERMISSION, now)
 	if st.lastWinner == HS.const.WIN_SEEKERS or st.lastWinner == HS.const.WIN_HIDERS then
 		events[#events + 1] = E.clientVictory(st.lastWinner, 0)
@@ -366,7 +378,7 @@ end
 
 --- @summary Reset the entire match state back to the setup phase, clearing scores and player assignments.
 --- @param st table The game state (mutated in place)
---- @return nil
+--- @return table A phase-changed server event for transitioning to setup
 function I.resetToSetup(st)
 	st.matchActive = false
 	st.round = 0
@@ -387,9 +399,20 @@ function I.resetToSetup(st)
 			p.ready = false
 			p.out = false
 			p.late = false
+			p.tauntReadyAt = 0
+			p.lastAutoTauntAt = 0
 			p.abilities = {}
+			p.stats = { tags = 0, kills = 0, survivals = 0, taunts = 0 }
 		end
 	end
+
+	return {
+		type = E.SRV_PHASE_CHANGED,
+		payload = {
+			phase = st.phase,
+			phaseEndsAt = 0,
+		},
+	}
 end
 
 --- @summary Swap all players' base teams between seekers and hiders.
@@ -406,7 +429,7 @@ function I.swapTeams(st)
 	end
 end
 
---- @summary Randomly redistribute players across teams while preserving the seeker/hider ratio.
+--- @summary Deterministically redistribute players across teams while preserving the seeker/hider ratio.
 --- @param st table The game state (mutated in place)
 --- @return nil
 function I.shuffleTeams(st)
@@ -422,11 +445,21 @@ function I.shuffleTeams(st)
 		end
 	end
 	if #ids < 2 then return end
-	-- Fisher-Yates shuffle
+	if seekerCount < 1 then seekerCount = 1 end
+	if seekerCount >= #ids then seekerCount = #ids - 1 end
+
+	-- Deterministic Fisher-Yates shuffle seeded from round and player roster
+	-- so domain state transitions remain reproducible.
+	local seed = ((tonumber(st.round) or 0) + 1) * 2654435761
+	for i = 1, #ids do
+		seed = (seed * 1103515245 + ids[i] * 12345) % 2147483647
+	end
 	for i = #ids, 2, -1 do
-		local j = math.random(1, i)
+		seed = (seed * 1103515245 + 12345) % 2147483647
+		local j = (seed % i) + 1
 		ids[i], ids[j] = ids[j], ids[i]
 	end
+
 	-- First seekerCount become seekers, rest become hiders
 	for i, pid in ipairs(ids) do
 		local p = st.players[pid]

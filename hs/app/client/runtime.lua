@@ -25,10 +25,22 @@ local function localPlayerId()
 	return (HS.engine and HS.engine.localPlayerId and HS.engine.localPlayerId()) or 0
 end
 
+--- @return boolean True if a modal menu (admin or settings) is capturing input
+local function isModalMenuOpen()
+	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.isOpen and HS.cli.admin_menu.isOpen() then
+		return true
+	end
+	if HS.cli and HS.cli.isSettingsOpen and HS.cli.isSettingsOpen() then
+		return true
+	end
+	return false
+end
+
 --- @param vm table|nil The match view model from selectors
 --- @return nil
 local function handleSetupInput(vm)
 	if not vm or vm.phase ~= HS.const.PHASE_SETUP then return end
+	if isModalMenuOpen() then return end
 	if not (HS.app and HS.app.commands) then return end
 	local pid = localPlayerId()
 	if pid <= 0 then return end
@@ -48,6 +60,7 @@ end
 --- @return nil
 local function handleGameplayInput(vm)
 	if not vm then return end
+	if isModalMenuOpen() then return end
 	if vm.phase ~= HS.const.PHASE_HIDING and vm.phase ~= HS.const.PHASE_SEEKING then
 		return
 	end
@@ -57,6 +70,14 @@ local function handleGameplayInput(vm)
 	if vm.phase == HS.const.PHASE_SEEKING and vm.settings and vm.settings.taggingEnabled == true and vm.me.team == HS.const.TEAM_SEEKERS and vm.me.out ~= true then
 		if HS.input and HS.input.pressed and HS.input.pressed("tag") then
 			HS.app.commands.requestTag(vm.me.id)
+		end
+	end
+
+	if vm.me.team == HS.const.TEAM_HIDERS and vm.me.out ~= true then
+		if HS.input and HS.input.keyPressed and HS.input.keyPressed("taunt") then
+			if HS.app.commands.taunt then
+				HS.app.commands.taunt(vm.me.id)
+			end
 		end
 	end
 end
@@ -112,6 +133,18 @@ function R.tick(_dt, ctx)
 	handleSetupInput(vm)
 	handleGameplayInput(vm)
 	tickTimeSync(vm)
+end
+
+--- @summary Clean up client runtime state on gamemode unload.
+--- @return nil
+function R.destroy()
+	R._timeSync = {
+		nextAt = 0,
+		seq = 0,
+		offset = 0,
+		lastSyncAt = 0,
+		pending = {},
+	}
 end
 
 --- @summary Handle a time-sync response from the server and update the clock offset.

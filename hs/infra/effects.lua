@@ -8,6 +8,7 @@ F._cache = F._cache or {
 	spectator = {},
 	phase = "",
 	superjump = {},
+	invisActive = {},
 }
 
 --- @param msg string The warning message
@@ -37,7 +38,7 @@ local function pickDeterministicSpawn(list, playerId, round)
 	return list[idx]
 end
 
---- @param tr table The transform to respawn at
+--- @param tr table|nil The transform to respawn at, or nil to use default spawn
 --- @param playerId number The player to respawn
 --- @param hp number The health value to set after respawn
 --- @return nil
@@ -45,12 +46,59 @@ local function respawnAt(tr, playerId, hp)
 	if not isValid(playerId) then return end
 	if type(tr) == "table" and type(RespawnPlayerAtTransform) == "function" then
 		RespawnPlayerAtTransform(tr, playerId)
+	elseif type(RespawnPlayer) == "function" then
+		RespawnPlayer(playerId)
 	end
 	if type(SetPlayerHealth) == "function" then
 		SetPlayerHealth(tonumber(hp) or 1.0, playerId)
 	end
 	if type(ReleasePlayerGrab) == "function" then
 		ReleasePlayerGrab(playerId)
+	end
+end
+
+--- @param state table The current game state
+--- @param playerId number The player ID for deterministic selection
+--- @param teamId number The team ID determining spawn pool preference
+--- @return table|nil The selected spawn transform, or nil if no spawns exist
+local function resolveSpawnTransform(state, playerId, teamId)
+	local spawns = state and state.spawns
+	if type(spawns) ~= "table" then return nil end
+	local round = state and state.round or 0
+	local order
+	if teamId == HS.const.TEAM_SEEKERS then
+		order = { spawns.seekers, spawns.hiders, spawns.spectators }
+	elseif teamId == HS.const.TEAM_HIDERS then
+		order = { spawns.hiders, spawns.seekers, spawns.spectators }
+	else
+		order = { spawns.spectators, spawns.hiders, spawns.seekers }
+	end
+	for i = 1, #order do
+		local tr = pickDeterministicSpawn(order[i], playerId, round)
+		if tr ~= nil then
+			return tr
+		end
+	end
+	return nil
+end
+
+--- @param playerId number The spectator or setup player to disable and lock
+--- @return nil
+local function lockSpectator(playerId)
+	if not isValid(playerId) then return end
+	if type(DisablePlayer) == "function" then
+		DisablePlayer(playerId)
+	end
+	if type(DisablePlayerDamage) == "function" then
+		DisablePlayerDamage(playerId)
+	end
+	DisablePlayerInput(playerId)
+	SetPlayerWalkingSpeed(0.0, playerId)
+	SetPlayerCrouchSpeedScale(0.01, playerId)
+	SetPlayerVelocity(Vec(0, 0, 0), playerId)
+	ReleasePlayerGrab(playerId)
+	if type(SetPlayerParam) == "function" then
+		SetPlayerParam("disableinteract", true, playerId)
 	end
 end
 
@@ -62,40 +110,12 @@ local function moveToSpectator(state, playerId)
 	if HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
 		HS.infra.mimic.stop(state, playerId, "to_spectator")
 	end
-	-- Respawn underground so the body is invisible to other players.
-	-- The spectator camera system handles what the spectator actually sees.
-	local cur = GetPlayerTransform(playerId)
-	local pos = cur and cur.pos or Vec(0, 0, 0)
-	local underground = Transform(Vec(pos[1], -200, pos[3]), QuatEuler(0, 0, 0))
-	respawnAt(underground, playerId, 1.0)
-	if type(DisablePlayerDamage) == "function" then
-		DisablePlayerDamage(playerId)
+	-- If the player died, respawn once at a valid surface spawn to clear the
+	-- death screen and ragdoll before DisablePlayer hides and freezes them.
+	if type(GetPlayerHealth) == "function" and (tonumber(GetPlayerHealth(playerId)) or 0) <= 0 then
+		respawnAt(resolveSpawnTransform(state, playerId, 0), playerId, 1.0)
 	end
-	DisablePlayerInput(playerId)
-	SetPlayerWalkingSpeed(0.0, playerId)
-	SetPlayerCrouchSpeedScale(0.01, playerId)
-	SetPlayerVelocity(Vec(0, 0, 0), playerId)
-	ReleasePlayerGrab(playerId)
-	if type(SetPlayerParam) == "function" then
-		SetPlayerParam("disableinteract", true, playerId)
-	end
-end
-
---- @param playerId number The spectator player to lock in place
---- @return nil
-local function lockSpectator(playerId)
-	if not isValid(playerId) then return end
-	if type(DisablePlayerDamage) == "function" then
-		DisablePlayerDamage(playerId)
-	end
-	DisablePlayerInput(playerId)
-	SetPlayerWalkingSpeed(0.0, playerId)
-	SetPlayerCrouchSpeedScale(0.01, playerId)
-	SetPlayerVelocity(Vec(0, 0, 0), playerId)
-	ReleasePlayerGrab(playerId)
-	if type(SetPlayerParam) == "function" then
-		SetPlayerParam("disableinteract", true, playerId)
-	end
+	lockSpectator(playerId)
 end
 
 --- @param state table The current game state
@@ -104,17 +124,10 @@ end
 --- @return nil
 local function spawnByTeam(state, playerId, teamId)
 	if not isValid(playerId) then return end
-	if teamId ~= HS.const.TEAM_HIDERS and HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
-		HS.infra.mimic.stop(state, playerId, "non_hider_team")
+	if HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
+		HS.infra.mimic.stop(state, playerId, "team_change")
 	end
-	local tr = GetPlayerTransform(playerId)
-	if teamId == HS.const.TEAM_SEEKERS then
-		tr = pickDeterministicSpawn(state.spawns and state.spawns.seekers, playerId, state.round) or tr
-	elseif teamId == HS.const.TEAM_HIDERS then
-		tr = pickDeterministicSpawn(state.spawns and state.spawns.hiders, playerId, state.round) or tr
-	else
-		tr = pickDeterministicSpawn(state.spawns and state.spawns.spectators, playerId, state.round) or tr
-	end
+	local tr = resolveSpawnTransform(state, playerId, teamId)
 	respawnAt(tr, playerId, 1.0)
 end
 
@@ -128,13 +141,6 @@ local function applyTeamColor(teamId, playerId)
 	end
 	if HS.engine and HS.engine.teamColor then
 		local c = HS.engine.teamColor(teamId)
-		if type(c) == "table" then
-			SetPlayerColor(c[1], c[2], c[3], playerId)
-			return
-		end
-	end
-	if type(teamsGetColor) == "function" then
-		local c = teamsGetColor(teamId)
 		if type(c) == "table" then
 			SetPlayerColor(c[1], c[2], c[3], playerId)
 		end
@@ -227,7 +233,7 @@ local function runSuperjump(state, playerId)
 	if HS.domain and HS.domain.events then
 		local contact, point = false, nil
 		if type(GetPlayerGroundContact) == "function" then
-			local c, _n, p = GetPlayerGroundContact(playerId)
+			local c, _shape, p = GetPlayerGroundContact(playerId)
 			contact = c
 			point = p
 		end
@@ -251,6 +257,14 @@ local function runMimic(state, playerId, payload)
 	local ok, reason = HS.infra.mimic.start(state, playerId, bodyId)
 	if ok then
 		return
+	end
+
+	-- Clear armed window and cooldown so failed mimic start does not lock weapons.
+	local mimicId = (HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop"
+	local ps = state and state.players and state.players[playerId]
+	if ps and type(ps.abilities) == "table" and type(ps.abilities[mimicId]) == "table" then
+		ps.abilities[mimicId].armedUntil = 0
+		ps.abilities[mimicId].readyAt = 0
 	end
 
 	local key = "hs.toast.mimicUnavailable"
@@ -277,9 +291,42 @@ function F.reset()
 		spectator = {},
 		phase = "",
 		superjump = {},
+		invisActive = {},
 	}
 	if HS.infra and HS.infra.mimic and HS.infra.mimic.reset then
 		HS.infra.mimic.reset()
+	end
+	if HS.infra and HS.infra.smoke and HS.infra.smoke.reset then
+		HS.infra.smoke.reset()
+	end
+	if HS.infra and HS.infra.footprints and HS.infra.footprints.reset then
+		HS.infra.footprints.reset()
+	end
+	if HS.infra and HS.infra.superstrength and HS.infra.superstrength.reset then
+		HS.infra.superstrength.reset()
+	end
+end
+
+--- @summary Restore all player movement/interaction overrides when unloading the gamemode.
+--- @param _state table|nil The current game state (unused)
+--- @return nil
+function F.cleanup(_state)
+	F.reset()
+	local ids = (HS.infra and HS.infra.players and HS.infra.players.listSorted and HS.infra.players.listSorted()) or {}
+	for i = 1, #ids do
+		local pid = tonumber(ids[i]) or 0
+		if pid > 0 and isValid(pid) then
+			if type(SetPlayerWalkingSpeed) == "function" then
+				SetPlayerWalkingSpeed(7.0, pid)
+			end
+			if type(SetPlayerCrouchSpeedScale) == "function" then
+				SetPlayerCrouchSpeedScale(1.0, pid)
+			end
+			if type(SetPlayerParam) == "function" then
+				SetPlayerParam("disableinteract", false, pid)
+				SetPlayerParam("healthRegeneration", true, pid)
+			end
+		end
 	end
 end
 
@@ -297,6 +344,21 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 	if t == HS.domain.events.SRV_PLAYER_TO_SPECTATOR then
 		local pid = tonumber(p.playerId) or 0
 		if pid > 0 then
+			local prevP = _prevState and _prevState.players and _prevState.players[pid] or nil
+			local wasActive = prevP and prevP.out ~= true
+				and (prevP.team == HS.const.TEAM_HIDERS or prevP.team == HS.const.TEAM_SEEKERS)
+			if wasActive and state.phase == HS.const.PHASE_SEEKING and isValid(pid)
+				and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+				and HS.infra and HS.infra.events and HS.infra.events.emit
+			then
+				local tr = GetPlayerTransform(pid)
+				if type(tr) == "table" and type(tr.pos) == "table" then
+					local vfxEv = HS.domain.events.clientAbilityVfx("tag_impact", pid, tr.pos, Vec(0, 1, 0), tr.pos, 0)
+					if vfxEv then
+						HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+					end
+				end
+			end
 			moveToSpectator(state, pid)
 			F._cache.spectator[pid] = true
 		end
@@ -304,6 +366,18 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 		local pid = tonumber(p.playerId) or 0
 		local teamId = tonumber(p.teamId) or 0
 		if pid > 0 then
+			if p.revive == true and isValid(pid)
+				and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+				and HS.infra and HS.infra.events and HS.infra.events.emit
+			then
+				local tr = GetPlayerTransform(pid)
+				if type(tr) == "table" and type(tr.pos) == "table" then
+					local vfxEv = HS.domain.events.clientAbilityVfx("infect_impact", pid, tr.pos, Vec(0, 1, 0), tr.pos, 0)
+					if vfxEv then
+						HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+					end
+				end
+			end
 			spawnByTeam(state, pid, teamId)
 			F._cache.spectator[pid] = false
 		end
@@ -325,22 +399,50 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 		if pid > 0 and abilityId ~= "" then
 			if abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.dash) or "dash") and ev == "use" then
 				runDash(state, pid)
+			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.superjump) or "superjump") and ev == "use" then
+				if isValid(pid) and HS.domain and HS.domain.events and HS.infra and HS.infra.events and HS.infra.events.emit then
+					local tr = GetPlayerTransform(pid)
+					local pos = (type(tr) == "table" and type(tr.pos) == "table") and tr.pos or Vec(0, 0, 0)
+					-- dir.y < 0 signals the arm/charge-up VFX vs launch trigger.
+					local vfxEv = HS.domain.events.clientAbilityVfx(abilityId, pid, pos, Vec(0, -1, 0), pos, 0)
+					if vfxEv then
+						HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+					end
+				end
 			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.superjump) or "superjump") and ev == "trigger" then
 				runSuperjump(state, pid)
 			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop") and ev == "use" then
 				runMimic(state, pid, p)
+			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility") and ev == "use" then
+				if isValid(pid) and HS.domain and HS.domain.events and HS.infra and HS.infra.events and HS.infra.events.emit then
+					local tr = GetPlayerTransform(pid)
+					local pos = (type(tr) == "table" and type(tr.pos) == "table") and VecAdd(tr.pos, Vec(0, 0.9, 0)) or Vec(0, 0, 0)
+					local vfxEv = HS.domain.events.clientAbilityVfx(abilityId, pid, pos, Vec(0, 1, 0), pos, 0)
+					if vfxEv then
+						HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+					end
+				end
 			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.radar) or "radar") and ev == "use" then
 				if isValid(pid) then
-					local seekerTr = GetPlayerTransform(pid)
-					local seekerPos = (type(seekerTr) == "table") and seekerTr.pos or nil
-					if type(seekerPos) == "table" then
+					local casterTr = GetPlayerTransform(pid)
+					local casterPos = (type(casterTr) == "table") and casterTr.pos or nil
+					if type(casterPos) == "table" then
+						if HS.domain and HS.domain.events and HS.infra and HS.infra.events and HS.infra.events.emit then
+							local vfxEv = HS.domain.events.clientAbilityVfx(abilityId, pid, casterPos, Vec(0, 1, 0), casterPos, 0)
+							if vfxEv then
+								HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+							end
+						end
+						local casterState = state.players and state.players[pid] or nil
+						local casterTeam = casterState and tonumber(casterState.team) or HS.const.TEAM_SEEKERS
+						local targetTeam = (casterTeam == HS.const.TEAM_HIDERS) and HS.const.TEAM_SEEKERS or HS.const.TEAM_HIDERS
 						local closest = math.huge
 						for _, hid in ipairs(HS.domain.model.sortedPlayerIds(state)) do
 							local hp = state.players[hid]
-							if hp and hp.team == HS.const.TEAM_HIDERS and hp.out ~= true and hid ~= pid and isValid(hid) then
+							if hp and hp.team == targetTeam and hp.out ~= true and hid ~= pid and isValid(hid) then
 								local hTr = GetPlayerTransform(hid)
 								if type(hTr) == "table" and type(hTr.pos) == "table" then
-									local dist = VecLength(VecSub(hTr.pos, seekerPos))
+									local dist = VecLength(VecSub(hTr.pos, casterPos))
 									if dist < closest then
 										closest = dist
 									end
@@ -362,9 +464,100 @@ function F.handleServerEvent(state, _prevState, event, _frameNow)
 						end
 					end
 				end
+			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.smokeBomb) or "smoke_bomb") and ev == "use" then
+				if isValid(pid) then
+					local tr = GetPlayerTransform(pid)
+					local basePos = (type(tr) == "table" and type(tr.pos) == "table") and tr.pos or nil
+					if type(basePos) == "table" then
+						local def = HS.abilities and HS.abilities.def and HS.abilities.def(abilityId) or nil
+						local cfg = def and def.cfg or {}
+						local radius = tonumber(cfg.radius) or 4.5
+						local dur = tonumber(cfg.durationSeconds) or 6.0
+						local pos = VecAdd(basePos, Vec(0, 0.35, 0))
+						local nowT = tonumber(_frameNow) or ((HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now()) or 0)
+						if HS.infra and HS.infra.smoke and HS.infra.smoke.add then
+							HS.infra.smoke.add(pos, radius, dur, nowT)
+						end
+						if HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx and HS.infra and HS.infra.events and HS.infra.events.emit then
+							local vfxEv = HS.domain.events.clientAbilityVfx(abilityId, pid, pos, Vec(radius, dur, 0), pos, 0)
+							if vfxEv then
+								HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+							end
+						end
+					end
+				end
+			elseif abilityId == ((HS.abilities and HS.abilities.ids and HS.abilities.ids.footprintTrail) or "footprint_trail") and ev == "use" then
+				if isValid(pid) then
+					local casterTr = GetPlayerTransform(pid)
+					local casterPos = (type(casterTr) == "table" and type(casterTr.pos) == "table") and casterTr.pos or nil
+					if type(casterPos) == "table" then
+						local def = HS.abilities and HS.abilities.def and HS.abilities.def(abilityId) or nil
+						local cfg = def and def.cfg or {}
+						local scanDur = tonumber(cfg.scanDurationSeconds) or 6.0
+						local maxAge = tonumber(cfg.maxAgeSeconds) or 16.0
+						local maxRange = tonumber(cfg.maxRange) or 55.0
+						local nowT = tonumber(_frameNow) or ((HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now()) or 0)
+
+						local casterState = state.players and state.players[pid] or nil
+						local casterTeam = casterState and tonumber(casterState.team) or HS.const.TEAM_SEEKERS
+						local targetTeam = (casterTeam == HS.const.TEAM_HIDERS) and HS.const.TEAM_SEEKERS or HS.const.TEAM_HIDERS
+
+						local points = {}
+						if HS.infra and HS.infra.footprints and HS.infra.footprints.collectNear then
+							points = HS.infra.footprints.collectNear(casterPos, targetTeam, maxRange, maxAge, nowT, 72)
+						end
+
+						if HS.domain and HS.domain.events and HS.infra and HS.infra.events and HS.infra.events.emit then
+							-- Private targeted footprint trail delivered ONLY to the scanning player.
+							if HS.domain.events.clientFootprintScan then
+								local scanEv = HS.domain.events.clientFootprintScan(pid, points, scanDur, maxAge)
+								if scanEv then
+									HS.infra.events.emit(pid, scanEv.type, scanEv.payload)
+								end
+							end
+							local vfxEv = HS.domain.events.clientAbilityVfx(abilityId, pid, VecAdd(casterPos, Vec(0, 1.4, 0)), Vec(#points, scanDur, 0), casterPos, 0)
+							if vfxEv then
+								HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+							end
+							local toastKey = #points > 0 and "hs.toast.footprintsFound" or "hs.toast.footprintsNone"
+							local toastParams = #points > 0 and { count = tostring(#points) } or nil
+							local toastEv = HS.domain.events.clientToast({ key = toastKey, params = toastParams }, 2.4, toastParams, pid)
+							if toastEv then
+								HS.infra.events.emit(pid, toastEv.type, toastEv.payload)
+							end
+						end
+					end
+				end
+			end
+		end
+	elseif t == HS.domain.events.SRV_TAUNT_EXECUTE then
+		local pid = tonumber(p.playerId) or 0
+		if pid > 0 and isValid(pid) then
+			local tr = GetPlayerTransform(pid)
+			local basePos = (type(tr) == "table" and type(tr.pos) == "table") and tr.pos or nil
+			if type(basePos) == "table"
+				and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+				and HS.infra and HS.infra.events and HS.infra.events.emit
+			then
+				local pos = VecAdd(basePos, Vec(0, 1.35, 0))
+				local variant = tonumber(p.variant) or 1
+				local autoFlag = (p.auto == true) and 1 or 0
+				local vfxEv = HS.domain.events.clientAbilityVfx("taunt", pid, pos, Vec(variant, autoFlag, 0), pos, 0)
+				if vfxEv then
+					HS.infra.events.emit(0, vfxEv.type, vfxEv.payload)
+				end
 			end
 		end
 	elseif t == HS.domain.events.SRV_ROUND_STARTED then
+		if HS.infra and HS.infra.smoke and HS.infra.smoke.reset then
+			HS.infra.smoke.reset()
+		end
+		if HS.infra and HS.infra.footprints and HS.infra.footprints.reset then
+			HS.infra.footprints.reset()
+		end
+		if HS.infra and HS.infra.superstrength and HS.infra.superstrength.reset then
+			HS.infra.superstrength.reset()
+		end
 		for _, pid in ipairs(HS.domain.model.sortedPlayerIds(state)) do
 			local ps = state.players[pid]
 			if ps then
@@ -389,64 +582,120 @@ function F.syncState(state, prevState, _frameNow)
 	if type(state) ~= "table" then return end
 	local phase = tostring(state.phase or "")
 	local phaseChanged = phase ~= tostring(F._cache.phase or "")
+	local prevPhase = tostring(F._cache.phase or "")
 	local frameNow = tonumber(_frameNow) or ((HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now()) or 0)
 	F._cache.phase = phase
+	F._cache.invisActive = F._cache.invisActive or {}
+	local huntJustStarted = phaseChanged and prevPhase == HS.const.PHASE_HIDING and phase == HS.const.PHASE_SEEKING
 
 	for _, pid in ipairs(HS.domain.model.sortedPlayerIds(state)) do
 		if isValid(pid) then
 			local p = state.players[pid]
 			if p then
-				local spectator = p.out == true or p.team == 0
-				if spectator then
-					if F._cache.spectator[pid] ~= true or phaseChanged then
-						moveToSpectator(state, pid)
-						F._cache.spectator[pid] = true
+				if phase == HS.const.PHASE_SETUP then
+					if phaseChanged then
+						if HS.infra and HS.infra.mimic and HS.infra.mimic.stop then
+							HS.infra.mimic.stop(state, pid, "reset")
+						end
+						if type(GetPlayerHealth) == "function" and (tonumber(GetPlayerHealth(pid)) or 0) <= 0 then
+							respawnAt(resolveSpawnTransform(state, pid, 0), pid, 1.0)
+						end
 					end
+					applyTeamColor(p.team, pid)
+					F._cache.spectator[pid] = true
 					F._cache.superjump[pid] = nil
+					F._cache.invisActive[pid] = false
 					lockSpectator(pid)
 				else
-					if phaseChanged and prevState and prevState.phase == HS.const.PHASE_INTERMISSION then
-						spawnByTeam(state, pid, p.team)
-					end
-					F._cache.spectator[pid] = false
-					applyTeamColor(p.team, pid)
-					setActiveMovement(pid, phase, p.team)
-					if type(SetPlayerParam) == "function" then
-						SetPlayerParam("healthRegeneration", state.settings and state.settings.healthRegenEnabled == true, pid)
-					end
-					if phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS then
-						if type(DisablePlayerDamage) == "function" then
-							DisablePlayerDamage(pid)
+					local spectator = p.out == true or p.team == 0
+					if spectator then
+						if F._cache.spectator[pid] ~= true or phaseChanged then
+							moveToSpectator(state, pid)
+							F._cache.spectator[pid] = true
 						end
-						if ((tonumber(GetPlayerHealth(pid)) or 0) < 1.0) and type(SetPlayerHealth) == "function" then
-							SetPlayerHealth(1.0, pid)
+						F._cache.superjump[pid] = nil
+						F._cache.invisActive[pid] = false
+						lockSpectator(pid)
+					else
+						F._cache.spectator[pid] = false
+						applyTeamColor(p.team, pid)
+						setActiveMovement(pid, phase, p.team)
+						if huntJustStarted and p.team == HS.const.TEAM_SEEKERS
+							and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+							and HS.infra and HS.infra.events and HS.infra.events.emit
+						then
+							local str = GetPlayerTransform(pid)
+							if type(str) == "table" and type(str.pos) == "table" then
+								local huntEv = HS.domain.events.clientAbilityVfx("hunt_start", pid, str.pos, Vec(0, 1, 0), str.pos, 0)
+								if huntEv then
+									HS.infra.events.emit(0, huntEv.type, huntEv.payload)
+								end
+							end
 						end
-					end
+						if type(SetPlayerParam) == "function" then
+							SetPlayerParam("healthRegeneration", state.settings and state.settings.healthRegenEnabled == true, pid)
+						end
+						local invulnerable = false
+						if phase == HS.const.PHASE_INTERMISSION then
+							invulnerable = true
+						elseif state.settings and state.settings.tagOnlyMode == true then
+							invulnerable = true
+						elseif phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS then
+							invulnerable = true
+						elseif phase == HS.const.PHASE_SEEKING and p.team == HS.const.TEAM_SEEKERS and (tonumber(state.seekerGraceEndsAt) or 0) > frameNow then
+							invulnerable = true
+						end
+						if invulnerable then
+							if type(DisablePlayerDamage) == "function" then
+								DisablePlayerDamage(pid)
+							end
+							if phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS
+								and ((tonumber(GetPlayerHealth(pid)) or 0) < 1.0)
+								and type(SetPlayerHealth) == "function"
+							then
+								SetPlayerHealth(1.0, pid)
+							end
+						end
 
-					-- Invisibility: hide player while ability is armed.
-				local invisId = (HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility"
-				local invisAb = type(p.abilities) == "table" and p.abilities[invisId] or nil
-				local invisArmed = invisAb and (tonumber(invisAb.armedUntil) or 0) > frameNow
-				if invisArmed and type(SetPlayerHidden) == "function" then
-					SetPlayerHidden(pid)
-				end
+						-- Invisibility: hide player while ability is armed, emit uncloak VFX when it ends.
+						local invisId = (HS.abilities and HS.abilities.ids and HS.abilities.ids.invisibility) or "invisibility"
+						local invisAb = type(p.abilities) == "table" and p.abilities[invisId] or nil
+						local invisArmed = (invisAb and (tonumber(invisAb.armedUntil) or 0) > frameNow) == true
+						if invisArmed and type(SetPlayerHidden) == "function" then
+							SetPlayerHidden(pid)
+						elseif F._cache.invisActive[pid] == true
+							and (phase == HS.const.PHASE_HIDING or phase == HS.const.PHASE_SEEKING)
+							and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+							and HS.infra and HS.infra.events and HS.infra.events.emit
+						then
+							local itr = GetPlayerTransform(pid)
+							if type(itr) == "table" and type(itr.pos) == "table" then
+								local ipos = VecAdd(itr.pos, Vec(0, 0.9, 0))
+								local uncloakEv = HS.domain.events.clientAbilityVfx(invisId, pid, ipos, Vec(0, -1, 0), ipos, 0)
+								if uncloakEv then
+									HS.infra.events.emit(0, uncloakEv.type, uncloakEv.payload)
+								end
+							end
+						end
+						F._cache.invisActive[pid] = invisArmed
 
-				local sj = F._cache.superjump[pid]
-					if type(sj) == "table" then
-						local untilAt = tonumber(sj.untilAt) or 0
-						if frameNow <= untilAt then
-							local boost = tonumber(sj.boost) or 14.0
-							local v = GetPlayerVelocity(pid) or Vec(0, 0, 0)
-							SetPlayerVelocity(
-								Vec(
-									tonumber(v[1]) or 0,
-									math.max(tonumber(v[2]) or 0, boost),
-									tonumber(v[3]) or 0
-								),
-								pid
-							)
-						else
-							F._cache.superjump[pid] = nil
+						local sj = F._cache.superjump[pid]
+						if type(sj) == "table" then
+							local untilAt = tonumber(sj.untilAt) or 0
+							if frameNow <= untilAt then
+								local boost = tonumber(sj.boost) or 14.0
+								local v = GetPlayerVelocity(pid) or Vec(0, 0, 0)
+								SetPlayerVelocity(
+									Vec(
+										tonumber(v[1]) or 0,
+										math.max(tonumber(v[2]) or 0, boost),
+										tonumber(v[3]) or 0
+									),
+									pid
+								)
+							else
+								F._cache.superjump[pid] = nil
+							end
 						end
 					end
 				end
@@ -456,5 +705,11 @@ function F.syncState(state, prevState, _frameNow)
 
 	if HS.infra and HS.infra.mimic and HS.infra.mimic.sync then
 		HS.infra.mimic.sync(state, frameNow)
+	end
+	if HS.infra and HS.infra.smoke and HS.infra.smoke.prune then
+		HS.infra.smoke.prune(frameNow)
+	end
+	if HS.infra and HS.infra.footprints and HS.infra.footprints.recordTick then
+		HS.infra.footprints.recordTick(state, frameNow)
 	end
 end

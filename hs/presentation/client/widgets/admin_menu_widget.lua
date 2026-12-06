@@ -6,54 +6,33 @@ local A = HS.cli.admin_menu
 
 local TAB_LOADOUT = 1
 local TAB_ABILITIES = 2
+local TAB_PRESETS = 3
 
 A._state = A._state or {
 	open = false,
 	activeTab = TAB_LOADOUT,
-	-- Loadout tab
 	loadoutScroll = 0,
 	loadoutContentH = 0,
 	edit = nil,
 	nameCache = {},
-	-- Abilities tab
 	abilitiesScroll = 0,
 	abilitiesContentH = 0,
 	abilitiesEdit = nil,
-	-- Sync
+	presetsScroll = 0,
+	presetsContentH = 0,
 	dirty = false,
 	lastChangeAt = 0,
 	lastPushAt = 0,
-	pushDelay = 0.25,
+	pushDelay = 0.12,
 }
 
--- ============================================================
--- Utility helpers
--- ============================================================
-
---- @param f any The value to check
+--- @param f any Value to test
 --- @return boolean True if f is a function
 local function isFn(f) return type(f) == "function" end
 
---- @param x number The value to clamp
---- @param a number The minimum bound
---- @param b number The maximum bound
---- @return number The clamped value
-local function clamp(x, a, b)
-	local n = tonumber(x) or 0
-	if HS.util and HS.util.math and HS.util.math.clamp then
-		return HS.util.math.clamp(n, a, b)
-	end
-	if HS.util and HS.util.clamp then
-		return HS.util.clamp(n, a, b)
-	end
-	if n < a then return a end
-	if n > b then return b end
-	return n
-end
-
---- @param key string The localization key
---- @param params table|nil Optional substitution parameters
---- @return string The localized string
+--- @param key string Localization key
+--- @param params table|nil Optional interpolation params
+--- @return string Localized text
 local function hsT(key, params)
 	if HS and HS.t then
 		return HS.t(key, params)
@@ -61,38 +40,13 @@ local function hsT(key, params)
 	return tostring(key)
 end
 
---- @param key string The registry key to check
---- @return boolean True if the key exists
-local function safeHasKey(key)
-	if not isFn(HasKey) then return false end
-	local ok, v = pcall(HasKey, key)
-	return ok and v == true
-end
-
---- @param key string The registry key to read
---- @param default string The fallback value
---- @return string The registry value or the default
-local function safeGetString(key, default)
-	if not isFn(GetString) then return default end
-	local ok, v = pcall(GetString, key)
-	if ok and v ~= nil then
-		local s = tostring(v)
-		if s ~= "" then return s end
-	end
-	return default
-end
-
---- @return number The current timestamp
+--- @return number Current monotonic timestamp
 local function now()
 	return (HS.util and HS.util.now and HS.util.now()) or 0
 end
 
--- ============================================================
--- Reusable UI Components
--- ============================================================
-
---- @param toolId string The tool identifier
---- @return string The human-readable tool display name
+--- @param toolId string Tool identifier
+--- @return string Display name resolved from game registry or fallback ID
 local function toolDisplayName(toolId)
 	toolId = tostring(toolId or "")
 	if toolId == "" then return "?" end
@@ -100,234 +54,27 @@ local function toolDisplayName(toolId)
 		return A._state.nameCache[toolId]
 	end
 	local k = "game.tool." .. toolId .. ".name"
-	if safeHasKey(k) then
-		local v = safeGetString(k, toolId)
-		if A._state.nameCache then
-			A._state.nameCache[toolId] = v
-		end
-		return v
-	end
-	if A._state.nameCache then
-		A._state.nameCache[toolId] = toolId
-	end
-	return toolId
-end
-
---- @summary Draw a horizontal tab bar and return the newly selected tab index.
---- @param tabs table Array of tab label strings
---- @param activeIdx number The currently active tab (1-based)
---- @param width number The total available width
---- @return number The active tab index after user interaction
-local function drawTabBar(tabs, activeIdx, width)
-	local gap = 8
-	local tabH = 36
-	local tabCount = #tabs
-	local tabW = math.floor((width - gap * (tabCount - 1)) / tabCount)
-	tabW = math.max(80, tabW)
-
-	UiPush()
-	for i = 1, tabCount do
-		UiPush()
-		UiTranslate((i - 1) * (tabW + gap), 0)
-
-		local isActive = (i == activeIdx)
-
-		-- Background
-		UiPush()
-		if isActive then
-			UiColor(1, 1, 1, 0.15)
-		else
-			UiColor(1, 1, 1, 0.05)
-		end
-		UiRoundedRect(tabW, tabH, 6)
-		UiPop()
-
-		-- Bottom accent for active tab
-		if isActive then
-			UiPush()
-			UiTranslate(0, tabH - 3)
-			UiColor(COLOR_YELLOW)
-			UiRoundedRect(tabW, 3, 2)
-			UiPop()
-		end
-
-		-- Button
-		UiPush()
-		UiButtonHoverColor(unpack(COLOR_YELLOW))
-		if not isActive then
-			UiButtonImageBox("ui/common/box-outline-fill-6.png", 6, 6, 1, 1, 1, 0.4)
-		end
-		UiFont(FONT_MEDIUM, FONT_SIZE_22)
-		if isActive then
-			UiColor(COLOR_YELLOW)
-		else
-			UiColor(0.75, 0.75, 0.75, 1)
-		end
-		if UiTextButton(tabs[i], tabW, tabH) then
-			UiSound("ui/common/click.ogg")
-			activeIdx = i
-		end
-		UiPop()
-
-		UiPop()
-	end
-	UiPop()
-
-	return activeIdx
-end
-
---- @summary Draw a toggle row with a label on the left and an On/Off button on the right.
---- @param label string The row label text
---- @param isOn boolean The current toggle state
---- @param width number The total row width
---- @return boolean True if the toggle was clicked
-local function drawToggleRow(label, isOn, width)
-	local rowH = 40
-	local btnW = 140
-
-	UiPush()
-	UiAlign("left middle")
-	UiTranslate(0, rowH / 2)
-	UiFont(FONT_MEDIUM, FONT_SIZE_22)
-	UiColor(COLOR_WHITE)
-	uiDrawTextEllipsis(label, FONT_MEDIUM, FONT_SIZE_22, math.max(1, width - btnW - 16), 1)
-	UiPop()
-
-	local toggled = false
-	UiPush()
-	UiAlign("right top")
-	UiTranslate(width, 0)
-	local btnLabel = isOn and hsT("hs.common.on") or hsT("hs.common.off")
-	if uiDrawSecondaryButton(btnLabel, btnW, false) then
-		toggled = true
-	end
-	UiPop()
-
-	return toggled
-end
-
---- @summary Draw a section title with a divider line underneath.
---- @param title string The section title text
---- @param width number The available width
---- @return number The total height consumed
-local function drawSectionTitle(title, width)
-	UiFont(FONT_BOLD, FONT_SIZE_22)
-	UiColor(COLOR_WHITE)
-	UiText(title)
-	UiTranslate(0, 24)
-	UiColor(0.53, 0.53, 0.53, 1)
-	UiRect(width, 1)
-	UiTranslate(0, 10)
-	return 35
-end
-
---- @summary Draw a thin horizontal divider line.
---- @param width number The divider width
---- @return nil
-local function drawDivider(width)
-	UiColor(0.53, 0.53, 0.53, 1)
-	UiRect(width, 1)
-end
-
---- @summary Draw an inline stepper control with left/right arrows and a centered label.
---- @param options table Array of option entries with label and value
---- @param width number The stepper width in pixels
---- @param currentValue number The currently selected value
---- @param focused boolean|nil Whether the stepper is visually focused
---- @return number The selected value after user interaction
-local function drawStepper(options, width, currentValue, focused)
-	if #options == 0 then return currentValue end
-
-	local h = 24
-	local leftArrow = "ui/common/stepper_l_btn_white.png"
-	local rightArrow = "ui/common/stepper_r_btn_white.png"
-	local arrowW, _arrowH = UiGetImageSize(leftArrow)
-	if arrowW <= 0 then arrowW = 24 end
-
-	-- Find current index
-	local idx = 1
-	local cv = tonumber(currentValue) or 0
-	for i = 1, #options do
-		if tonumber(options[i].value) == cv then
-			idx = i
-			break
+	if isFn(HasKey) and HasKey(k) == true and isFn(GetString) then
+		local v = tostring(GetString(k) or "")
+		if v ~= "" then
+			if A._state.nameCache then A._state.nameCache[toolId] = v end
+			return v
 		end
 	end
-
-	UiPush()
-	local isInFocus = UiIsMouseInRect(width, h)
-	local inFocus = focused == true or isInFocus
-
-	-- Left arrow
-	UiPush()
-	UiColor(inFocus and COLOR_YELLOW or { 0.53, 0.53, 0.53, 1 })
-	if UiImageButton(leftArrow) then
-		UiSound("ui/common/click.ogg")
-		idx = idx - 1
-		if idx < 1 then idx = #options end
-	end
-	UiPop()
-
-	if isInFocus and InputPressed("menu_left") then
-		UiSound("ui/common/click.ogg")
-		idx = idx - 1
-		if idx < 1 then idx = #options end
-	end
-
-	-- Center label
-	UiPush()
-	UiAlign("middle center")
-	UiTranslate(width / 2, h / 2)
-	UiColor(inFocus and COLOR_YELLOW or COLOR_WHITE)
-	UiFont(FONT_MEDIUM, FONT_SIZE_22)
-	UiText(options[idx].label or "?")
-	UiPop()
-
-	-- Right arrow
-	UiTranslate(width - arrowW, 0)
-	UiPush()
-	UiColor(inFocus and COLOR_YELLOW or { 0.53, 0.53, 0.53, 1 })
-	if UiImageButton(rightArrow) then
-		UiSound("ui/common/click.ogg")
-		idx = idx + 1
-		if idx > #options then idx = 1 end
-	end
-	UiPop()
-
-	if isInFocus and InputPressed("menu_right") then
-		UiSound("ui/common/click.ogg")
-		idx = idx + 1
-		if idx > #options then idx = 1 end
-	end
-
-	UiPop()
-
-	return options[idx].value
+	local pretty = toolId:gsub("_", " ")
+	pretty = pretty:sub(1, 1):upper() .. pretty:sub(2)
+	if A._state.nameCache then A._state.nameCache[toolId] = pretty end
+	return pretty
 end
 
---- @summary Process mouse wheel scrolling and clamp the scroll position.
---- @param scrollKey string The state key for the scroll position (loadoutScroll or abilitiesScroll)
---- @param contentKey string The state key for the content height
---- @return nil
-local function handleScroll(scrollKey, contentKey)
-	local wheel = 0
-	if isFn(InputValue) then
-		local ok, v = pcall(InputValue, "mousewheel")
-		if ok then wheel = tonumber(v) or 0 end
-	end
-	if wheel ~= 0 then
-		local sensitivity = 50
-		local newScroll = (A._state[scrollKey] or 0) + wheel * sensitivity
-		if newScroll > 0 then newScroll = 0 end
-		local maxScroll = math.max(0, A._state[contentKey] or 0)
-		if newScroll < -maxScroll then newScroll = -maxScroll end
-		A._state[scrollKey] = newScroll
-	end
+--- @param abilityId string Ability identifier
+--- @return string Human-friendly title-cased display name
+local function abilityDisplayName(abilityId)
+	local s = tostring(abilityId or ""):gsub("_", " ")
+	return (s:gsub("(%a)([%w']*)", function(first, rest)
+		return string.upper(first) .. rest
+	end))
 end
-
--- ============================================================
--- Data helpers
--- ============================================================
 
 --- @return nil
 local function markDirty()
@@ -335,41 +82,41 @@ local function markDirty()
 	A._state.lastChangeAt = now()
 end
 
---- @return table Array of assignment option entries with label and value
-local function assignmentOptions()
-	return {
-		{ label = hsT("hs.common.off"), value = HS.loadout and HS.loadout.ASSIGN_OFF or 0 },
-		{ label = hsT("hs.team.seekers"), value = HS.loadout and HS.loadout.ASSIGN_SEEKERS or 1 },
-		{ label = hsT("hs.team.hiders"), value = HS.loadout and HS.loadout.ASSIGN_HIDERS or 2 },
-		{ label = hsT("hs.ui.loadout.both"), value = HS.loadout and HS.loadout.ASSIGN_BOTH or 3 },
-	}
+--- @param scrollKey string Scroll state key
+--- @param contentKey string Max scroll content key
+--- @return nil
+local function handleScroll(scrollKey, contentKey)
+	local wheel = isFn(InputValue) and (tonumber(InputValue("mousewheel")) or 0) or 0
+	if wheel ~= 0 then
+		local nextScroll = (A._state[scrollKey] or 0) + wheel * 56
+		if nextScroll > 0 then nextScroll = 0 end
+		local maxScroll = math.max(0, A._state[contentKey] or 0)
+		if nextScroll < -maxScroll then nextScroll = -maxScroll end
+		A._state[scrollKey] = nextScroll
+	end
 end
 
---- @param vm table|nil The match view model with settings
+--- @param vm table|nil Current match view model
 --- @return nil
 local function ensureLoadoutState(vm)
 	local base = (vm and vm.settings and vm.settings.loadout) or nil
-	local lo = (HS.loadout and HS.loadout.normalize and HS.loadout.normalize(base or {})) or { enabled = false, tools = {}, assign = {} }
+	local lo = (HS.loadout and HS.loadout.normalize and HS.loadout.normalize(base or {}))
+		or { enabled = false, tools = {}, assign = {} }
 
 	if type(lo.tools) ~= "table" or #lo.tools == 0 then
 		if HS.loadout and HS.loadout.readPersist then
 			local persisted = HS.loadout.readPersist(HS.persist, { discoverIfMissing = true })
 			if persisted and type(persisted.tools) == "table" and #persisted.tools > 0 then
 				lo.enabled = persisted.enabled == true
+				lo.infiniteAmmo = persisted.infiniteAmmo == true
 				lo.tools = persisted.tools
 				lo.assign = persisted.assign
 			end
 		end
 	end
-
-	if type(lo.tools) ~= "table" or #lo.tools == 0 then
-		if HS.loadout and HS.loadout.discoverTools then
-			lo.tools = HS.loadout.discoverTools()
-		else
-			lo.tools = {}
-		end
+	if (type(lo.tools) ~= "table" or #lo.tools == 0) and HS.loadout and HS.loadout.discoverTools then
+		lo.tools = HS.loadout.discoverTools()
 	end
-
 	lo = (HS.loadout and HS.loadout.normalize and HS.loadout.normalize(lo)) or lo
 	A._state.edit = lo
 	A._state.loadoutScroll = 0
@@ -377,45 +124,35 @@ local function ensureLoadoutState(vm)
 	A._state.nameCache = {}
 end
 
---- @param vm table|nil The match view model with settings
+--- @param vm table|nil Current match view model
 --- @return nil
 local function ensureAbilitiesState(vm)
 	local base = (vm and vm.settings and vm.settings.abilitiesConfig) or nil
 	local AC = HS.abilities_config
+	local hasBase = type(base) == "table" and type(base.perAbility) == "table" and next(base.perAbility) ~= nil
 	local cfg
-	if AC and AC.normalize then
-		cfg = AC.normalize(base)
+	if hasBase then
+		cfg = (AC and AC.normalize and AC.normalize(base)) or base
+	elseif AC and AC.readPersist then
+		cfg = AC.readPersist(HS.persist)
+	elseif AC and AC.defaults then
+		cfg = AC.defaults()
 	else
 		cfg = { perAbility = {} }
 	end
-
-	-- Merge with persisted config if server has nothing.
-	local hasAny = false
-	if type(cfg.perAbility) == "table" then
-		for _ in pairs(cfg.perAbility) do
-			hasAny = true
-			break
-		end
-	end
-	if not hasAny and AC and AC.readPersist then
-		cfg = AC.readPersist(HS.persist)
-	end
-
 	A._state.abilitiesEdit = cfg
 	A._state.abilitiesScroll = 0
 	A._state.abilitiesContentH = 0
 end
 
---- @param vm table The match view model
+--- @param vm table Match view model
 --- @return nil
 local function pushToServer(vm)
 	if not vm or not vm.me or vm.me.isHost ~= true then return end
 
-	-- Push loadout
 	if A._state.edit and HS.loadout and HS.loadout.normalize then
 		local lo = HS.loadout.normalize(A._state.edit)
 		A._state.edit = lo
-
 		if HS.app and HS.app.commands and HS.app.commands.updateLoadout then
 			HS.app.commands.updateLoadout(lo, vm.me.id)
 		end
@@ -424,12 +161,10 @@ local function pushToServer(vm)
 		end
 	end
 
-	-- Push abilities config
 	local AC = HS.abilities_config
 	if A._state.abilitiesEdit and AC and AC.normalize then
 		local cfg = AC.normalize(A._state.abilitiesEdit)
 		A._state.abilitiesEdit = cfg
-
 		if HS.app and HS.app.commands and HS.app.commands.updateAbilitiesConfig then
 			HS.app.commands.updateAbilitiesConfig(cfg, vm.me.id)
 		end
@@ -442,16 +177,25 @@ local function pushToServer(vm)
 	A._state.lastPushAt = now()
 end
 
--- ============================================================
--- Bulk actions (loadout tab)
--- ============================================================
+--- @return table 4-way color-coded segmented options (Off / Seekers / Hiders / Both)
+local function teamSegmentOptions()
+	local U = HS.cli.admin_ui
+	local sr, sg, sb = U.teamAccent(1)
+	local hr, hg, hb = U.teamAccent(2)
+	local br, bg, bb = U.teamAccent(3)
+	return {
+		{ label = hsT("hs.common.off"), value = 0, accent = { 0.55, 0.58, 0.64 } },
+		{ label = hsT("hs.team.seekers"), value = 1, accent = { sr, sg, sb } },
+		{ label = hsT("hs.team.hiders"), value = 2, accent = { hr, hg, hb } },
+		{ label = hsT("hs.abilities.teamBoth"), value = 3, accent = { br, bg, bb } },
+	}
+end
 
---- @param value number The assignment value to apply to all tools
+--- @param value number Assignment value to apply to every discovered tool
 --- @return nil
 local function bulkSetAll(value)
 	if not A._state.edit or type(A._state.edit.tools) ~= "table" then return end
-	local v = tonumber(value) or 0
-	v = (HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(v)) or v
+	local v = (HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(value)) or (tonumber(value) or 0)
 	A._state.edit.assign = A._state.edit.assign or {}
 	for i = 1, #A._state.edit.tools do
 		A._state.edit.assign[A._state.edit.tools[i]] = v
@@ -461,298 +205,308 @@ end
 
 --- @return nil
 local function refreshTools()
-	if not (HS.loadout and HS.loadout.discoverTools) then return end
-	if not A._state.edit then return end
+	if not (HS.loadout and HS.loadout.discoverTools) or not A._state.edit then return end
 	A._state.edit.tools = HS.loadout.discoverTools()
 	A._state.edit = HS.loadout.normalize(A._state.edit)
 	markDirty()
 end
 
--- ============================================================
--- Tab: Loadout
--- ============================================================
+--- @param lo table Loadout edit state
+--- @param innerW number Available viewport width
+--- @return number Total rendered height
+local function drawLoadoutTab(lo, innerW)
+	local U = HS.cli.admin_ui
+	local y = 0
+	local segOpts = teamSegmentOptions()
 
---- @summary Draw the loadout action buttons row.
---- @param w number The available width in pixels
---- @param gap number The gap between buttons in pixels
---- @return number The total height consumed by the button block
-local function drawLoadoutActions(w, gap)
-	local btns = {
-		{ label = hsT("hs.ui.adminMenu.refreshTools"), fn = refreshTools },
-		{ label = hsT("hs.ui.adminMenu.disableAll"), fn = function() bulkSetAll(HS.loadout and HS.loadout.ASSIGN_OFF or 0) end },
-		{ label = hsT("hs.ui.adminMenu.seekersOnly"), fn = function() bulkSetAll(HS.loadout and HS.loadout.ASSIGN_SEEKERS or 1) end },
-		{ label = hsT("hs.ui.adminMenu.hidersOnly"), fn = function() bulkSetAll(HS.loadout and HS.loadout.ASSIGN_HIDERS or 2) end },
-		{ label = hsT("hs.ui.adminMenu.both"), fn = function() bulkSetAll(HS.loadout and HS.loadout.ASSIGN_BOTH or 3) end },
-	}
-
-	local baseW = 170
-	local columns = 5
-	if w < (baseW * columns + gap * (columns - 1)) then columns = 3 end
-	if w < (baseW * columns + gap * (columns - 1)) then columns = 2 end
-	local btnW = math.floor((w - gap * (columns - 1)) / columns)
-	btnW = math.max(100, btnW)
-
-	local x, y = 0, 0
-	for i = 1, #btns do
-		UiPush()
-		UiAlign("left top")
-		UiTranslate(x, y)
-		if uiDrawSecondaryButton(btns[i].label, btnW, false) then
-			btns[i].fn()
-		end
-		UiPop()
-		x = x + btnW + gap
-		if x + btnW > w + 0.1 then
-			x = 0
-			y = y + 40 + gap
-		end
-	end
-
-	return y + 40
-end
-
---- @summary Draw the loadout tab content inside the scrollable area.
---- @param lo table The loadout edit state
---- @param innerW number The available content width
---- @param vm table The match view model
---- @return number The total content height
-local function drawLoadoutContent(lo, innerW, vm)
-	local yCursor = 0
-	local options = assignmentOptions()
-
-	-- Enforcement toggle
-	if drawToggleRow(hsT("hs.ui.adminMenu.enforcement"), lo.enabled == true, innerW) then
+	-- Row 1: Two side-by-side switch pills (Enforcement + Infinite Ammo)
+	local swGap = 12
+	local swW = math.floor((innerW - swGap) * 0.5)
+	local swH = 44
+	if U.switchPill(hsT("hs.ui.adminMenu.enforcement"), lo.enabled == true, swW, swH) then
 		lo.enabled = not (lo.enabled == true)
 		markDirty()
 	end
-	yCursor = yCursor + 52
-	UiTranslate(0, 52)
-
-	-- Infinite ammo toggle
-	if drawToggleRow(hsT("hs.ui.adminMenu.infiniteAmmo"), lo.infiniteAmmo == true, innerW) then
+	UiPush()
+	UiTranslate(swW + swGap, 0)
+	if U.switchPill(hsT("hs.ui.adminMenu.infiniteAmmo"), lo.infiniteAmmo == true, swW, swH) then
 		lo.infiniteAmmo = not (lo.infiniteAmmo == true)
 		markDirty()
 	end
-	yCursor = yCursor + 52
-	UiTranslate(0, 52)
+	UiPop()
+	y = y + swH + 12
+	UiTranslate(0, swH + 12)
 
-	-- Action buttons
-	local gap = 10
-	local btnH = drawLoadoutActions(innerW, gap)
-	yCursor = yCursor + btnH + 14
-	UiTranslate(0, btnH + 14)
+	-- Row 2: Compact bulk toolbar (Refresh left, Set-all colored pills right)
+	local barH = 34
+	local refreshW = 148
+	if U.pillButton(hsT("hs.ui.adminMenu.refreshTools"), refreshW, barH, { fontSize = FONT_SIZE_18 }) then
+		refreshTools()
+	end
 
-	-- Weapons list header
-	drawSectionTitle(hsT("hs.ui.adminMenu.weaponsTitle"), innerW)
-	yCursor = yCursor + 35
+	local bulkGap = 6
+	local bulkW = math.min(112, math.max(72, math.floor((innerW - refreshW - 96 - bulkGap * 3) / 4)))
+	local bulkTotalW = bulkW * 4 + bulkGap * 3
+	local bulkStartX = innerW - bulkTotalW
 
-	-- Tool rows
-	local rowH = 34
-	local rowGap = 8
-	local stepperW = math.min(242, math.max(180, math.floor(innerW * 0.38)))
-	local labelW = math.max(1, innerW - stepperW - 14)
+	UiPush()
+	UiAlign("right middle")
+	UiTranslate(bulkStartX - 10, barH * 0.5)
+	UiFont("regular.ttf", FONT_SIZE_18)
+	UiColor(0.68, 0.72, 0.78, 0.85)
+	UiText(hsT("hs.ui.adminMenu.setAll"))
+	UiPop()
 
+	for i = 1, 4 do
+		local opt = segOpts[i]
+		UiPush()
+		UiTranslate(bulkStartX + (i - 1) * (bulkW + bulkGap), 0)
+		if U.pillButton(opt.label, bulkW, barH, { accent = opt.accent, fontSize = FONT_SIZE_18 }) then
+			bulkSetAll(opt.value)
+		end
+		UiPop()
+	end
+	y = y + barH + 12
+	UiTranslate(0, barH + 12)
+
+	-- Subtle hint if loadout enforcement is off
+	if lo.enabled ~= true then
+		local hintH = 30
+		UiPush()
+		UiColor(1.0, 0.82, 0.32, 0.10)
+		UiRoundedRect(innerW, hintH, 8)
+		UiColor(1.0, 0.82, 0.32, 0.28)
+		UiRoundedRectOutline(innerW, hintH, 8, 1)
+		UiAlign("left middle")
+		UiTranslate(12, hintH * 0.5)
+		UiFont("regular.ttf", FONT_SIZE_18)
+		UiColor(1.0, 0.90, 0.55, 0.92)
+		UiText(hsT("hs.ui.adminMenu.enforcementHint"))
+		UiPop()
+		y = y + hintH + 10
+		UiTranslate(0, hintH + 10)
+	end
+
+	U.divider(innerW, 0.10)
+	y = y + 10
+	UiTranslate(0, 10)
+
+	-- Tool rows with 1-click 4-way color-coded segmented pills
+	local rowH = 42
+	local rowGap = 6
+	local segW = math.min(410, math.max(280, math.floor(innerW * 0.48)))
+	local nameW = math.max(100, innerW - segW - 36)
 	local tools = (type(lo.tools) == "table") and lo.tools or {}
 	lo.assign = lo.assign or {}
+	local dimmed = lo.enabled ~= true
+
 	for i = 1, #tools do
 		local id = tools[i]
-		local display = toolDisplayName(id)
-
-		UiPush()
-		local hovered = UiIsMouseInRect(innerW, rowH)
-		if hovered then
-			UiColor(1, 1, 1, 0.08)
-			UiRoundedRect(innerW, rowH, 4)
-		end
-
-		-- Tool name
-		UiPush()
-		UiTranslate(8, 6)
-		UiAlign("left top")
-		UiColor(COLOR_WHITE)
-		uiDrawTextEllipsis(display, FONT_MEDIUM, FONT_SIZE_22, labelW, 1)
-		UiPop()
-
-		-- Stepper
-		UiPush()
-		UiTranslate(innerW - stepperW, 5)
 		local cur = lo.assign[id]
 		if cur == nil and HS.loadout and HS.loadout.defaultAssignFor then
 			cur = HS.loadout.defaultAssignFor(id)
 		end
-		cur = HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(cur) or (tonumber(cur) or 0)
-		local newV = drawStepper(options, stepperW, cur, hovered)
-		newV = HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(newV) or (tonumber(newV) or 0)
-		if newV ~= cur then
-			lo.assign[id] = newV
+		cur = (HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(cur)) or (tonumber(cur) or 0)
+		local ar, ag, ab = U.teamAccent(cur)
+
+		UiPush()
+		local hovered = UiIsMouseInRect(innerW, rowH)
+		UiColor(1, 1, 1, hovered and 0.08 or (i % 2 == 0 and 0.035 or 0.018))
+		UiRoundedRect(innerW, rowH, 8)
+
+		-- Left team accent indicator dot
+		UiPush()
+		UiTranslate(12, (rowH - 8) * 0.5)
+		UiColor(ar, ag, ab, dimmed and 0.38 or (cur == 0 and 0.40 or 0.95))
+		UiRoundedRect(8, 8, 4)
+		UiPop()
+
+		-- Tool name
+		UiPush()
+		UiAlign("left middle")
+		UiTranslate(28, rowH * 0.5)
+		UiColor(1, 1, 1, dimmed and 0.55 or (cur == 0 and 0.58 or 0.96))
+		if type(uiDrawTextEllipsis) == "function" then
+			uiDrawTextEllipsis(toolDisplayName(id), FONT_MEDIUM, FONT_SIZE_20, nameW, 1)
+		else
+			UiFont(FONT_MEDIUM, FONT_SIZE_20)
+			UiText(toolDisplayName(id))
+		end
+		UiPop()
+
+		-- 1-click segmented team selector
+		UiPush()
+		UiTranslate(innerW - segW - 6, 4)
+		local newV, changed = U.segmentedPills(segOpts, cur, segW, rowH - 8, { fontSize = FONT_SIZE_14, dimmed = dimmed })
+		if changed then
+			lo.assign[id] = (HS.loadout and HS.loadout.clampAssign and HS.loadout.clampAssign(newV)) or newV
 			markDirty()
 		end
 		UiPop()
 
 		UiPop()
-
-		yCursor = yCursor + rowH + rowGap
+		y = y + rowH + rowGap
 		UiTranslate(0, rowH + rowGap)
 	end
 
-	return yCursor
+	return y + 4
 end
 
--- ============================================================
--- Tab: Abilities
--- ============================================================
-
---- @summary Draw the abilities tab content inside the scrollable area.
---- @param cfg table The abilities config edit state with perAbility map
---- @param innerW number The available content width
---- @param vm table The match view model
---- @return number The total content height
-local function drawAbilitiesContent(cfg, innerW, vm)
-	local yCursor = 0
-
-	if not (HS.abilities and HS.abilities.list) then
-		UiFont(FONT_MEDIUM, FONT_SIZE_22)
-		UiColor(0.6, 0.6, 0.6, 1)
-		UiText("No abilities registered.")
-		return 30
-	end
-
-	local list = HS.abilities.list()
-	if #list == 0 then
-		UiFont(FONT_MEDIUM, FONT_SIZE_22)
-		UiColor(0.6, 0.6, 0.6, 1)
-		UiText("No abilities registered.")
-		return 30
-	end
-
-	cfg.perAbility = cfg.perAbility or {}
+--- @param cfg table Abilities edit state
+--- @param innerW number Available viewport width
+--- @return number Total rendered height
+local function drawAbilitiesTab(cfg, innerW)
+	local U = HS.cli.admin_ui
 	local AC = HS.abilities_config
-	local teamOpts = AC and AC.teamOptions and AC.teamOptions() or {}
+	local list = (HS.abilities and HS.abilities.list and HS.abilities.list()) or {}
+	local y = 0
 
-	local cardGap = 16
-
-	for i = 1, #list do
-		local def = list[i]
-		local id = def.id or ""
-
-		-- Ensure config entry exists
-		if not cfg.perAbility[id] then
-			cfg.perAbility[id] = AC and AC.defaultForAbility and AC.defaultForAbility(def) or { enabled = true, team = 2, cooldownSeconds = 8 }
-		end
-		local abCfg = cfg.perAbility[id]
-
-		-- Card background
-		local cardH = 120
-		UiPush()
-		local cardHovered = UiIsMouseInRect(innerW, cardH)
-		UiColor(1, 1, 1, cardHovered and 0.08 or 0.04)
-		UiRoundedRect(innerW, cardH, 8)
-		UiPop()
-
-		local cardPad = 14
-
-		UiPush()
-		UiTranslate(cardPad, cardPad)
-
-		local contentW = innerW - cardPad * 2
-
-		-- Row 1: Ability name + enabled toggle
-		UiPush()
-		UiAlign("left middle")
-		UiTranslate(0, 14)
-		UiFont(FONT_BOLD, FONT_SIZE_25)
-		UiColor(abCfg.enabled and COLOR_WHITE or { 0.5, 0.5, 0.5, 1 })
-		local displayName = tostring(def.id or ""):gsub("_", " ")
-		displayName = displayName:sub(1, 1):upper() .. displayName:sub(2)
-		uiDrawTextEllipsis(displayName, FONT_BOLD, FONT_SIZE_25, math.max(1, contentW - 160), 1)
-		UiPop()
-
-		UiPush()
-		UiAlign("right top")
-		UiTranslate(contentW, 0)
-		local enabledLabel = abCfg.enabled and hsT("hs.common.on") or hsT("hs.common.off")
-		if uiDrawSecondaryButton(enabledLabel, 140, false) then
-			abCfg.enabled = not abCfg.enabled
-			markDirty()
-		end
-		UiPop()
-
-		UiTranslate(0, 44)
-
-		-- Row 2: Team assignment stepper + Cooldown stepper
-		local stepperW = math.min(220, math.floor((contentW - 20) / 2))
-		local labelFontSize = FONT_SIZE_20
-
-		-- Team label + stepper
-		UiPush()
-		UiFont(FONT_MEDIUM, labelFontSize)
-		UiColor(0.7, 0.7, 0.7, 1)
-		UiText(hsT("hs.ui.adminMenu.abilityTeam"))
-		UiTranslate(0, 22)
-
-		local curTeam = tonumber(abCfg.team) or 2
-		local newTeam = drawStepper(teamOpts, stepperW, curTeam, cardHovered)
-		if AC and AC.clampTeam then
-			newTeam = AC.clampTeam(newTeam)
-		end
-		if newTeam ~= curTeam then
-			abCfg.team = newTeam
-			markDirty()
-		end
-		UiPop()
-
-		-- Cooldown label + stepper
-		UiPush()
-		UiTranslate(stepperW + 20, 0)
-		UiFont(FONT_MEDIUM, labelFontSize)
-		UiColor(0.7, 0.7, 0.7, 1)
-		UiText(hsT("hs.ui.adminMenu.abilityCooldown"))
-		UiTranslate(0, 22)
-
-		local baseCd = tonumber(def.cooldownSeconds) or 8
-		local cdOpts = AC and AC.cooldownOptions and AC.cooldownOptions(baseCd) or {}
-		local curCd = tonumber(abCfg.cooldownSeconds) or baseCd
-		local newCd = drawStepper(cdOpts, stepperW, curCd, cardHovered)
-		newCd = math.max(1, tonumber(newCd) or curCd)
-		if newCd ~= curCd then
-			abCfg.cooldownSeconds = newCd
-			markDirty()
-		end
-		UiPop()
-
-		UiPop() -- cardPad
-
-		yCursor = yCursor + cardH + cardGap
-		UiTranslate(0, cardH + cardGap)
-	end
-
-	-- Reset defaults button
+	-- Header bar with column hints + Reset defaults button
+	local headerH = 34
 	UiPush()
-	UiAlign("left top")
-	if uiDrawSecondaryButton(hsT("hs.ui.adminMenu.resetAbilities"), 200, false) then
+	UiAlign("left middle")
+	UiTranslate(2, headerH * 0.5)
+	UiFont(FONT_BOLD, FONT_SIZE_20)
+	UiColor(1, 1, 1, 0.88)
+	UiText(hsT("hs.ui.adminMenu.abilitiesTitle"))
+	UiPop()
+
+	local resetW = 156
+	UiPush()
+	UiTranslate(innerW - resetW, 0)
+	if U.pillButton(hsT("hs.ui.adminMenu.resetAbilities"), resetW, headerH, { fontSize = FONT_SIZE_18 }) then
 		if AC and AC.defaults then
 			A._state.abilitiesEdit = AC.defaults()
 			markDirty()
 		end
 	end
 	UiPop()
-	yCursor = yCursor + 50
+	y = y + headerH + 10
+	UiTranslate(0, headerH + 10)
 
-	return yCursor
+	if #list == 0 then
+		return y + 20
+	end
+
+	cfg.perAbility = cfg.perAbility or {}
+	local teamOpts = teamSegmentOptions()
+	local rowH = 62
+	local rowGap = 8
+	local iconSize = 44
+
+	-- Responsive column widths for single-row cards
+	local cdW = math.min(255, math.max(195, math.floor(innerW * 0.28)))
+	local teamW = math.min(340, math.max(255, math.floor(innerW * 0.38)))
+	local gapCol = 10
+	local nameX = 12 + iconSize + 12
+	local nameW = math.max(90, innerW - nameX - teamW - cdW - gapCol * 2 - 12)
+
+	for i = 1, #list do
+		local def = list[i]
+		local id = tostring(def.id or "")
+		if not cfg.perAbility[id] then
+			cfg.perAbility[id] = (AC and AC.defaultForAbility and AC.defaultForAbility(def))
+				or { enabled = true, team = 2, cooldownSeconds = 8 }
+		end
+		local abCfg = cfg.perAbility[id]
+		local enabled = abCfg.enabled == true
+		local teamCode = tonumber(abCfg.team) or 2
+		local activeSel = enabled and teamCode or 0
+		local ar, ag, ab = U.teamAccent(activeSel)
+
+		UiPush()
+		local hovered = UiIsMouseInRect(innerW, rowH)
+		UiColor(1, 1, 1, hovered and 0.085 or 0.042)
+		UiRoundedRect(innerW, rowH, 10)
+		UiColor(ar, ag, ab, enabled and (hovered and 0.45 or 0.22) or 0.12)
+		UiRoundedRectOutline(innerW, rowH, 10, 1)
+
+		-- Ability icon chip
+		UiPush()
+		UiTranslate(10, (rowH - iconSize) * 0.5)
+		U.abilityIconChip(def.icon, iconSize, teamCode, enabled)
+		UiPop()
+
+		-- Ability name
+		UiPush()
+		UiAlign("left middle")
+		UiTranslate(nameX, rowH * 0.5)
+		UiColor(1, 1, 1, enabled and 0.96 or 0.45)
+		if type(uiDrawTextEllipsis) == "function" then
+			uiDrawTextEllipsis(abilityDisplayName(id), FONT_BOLD, FONT_SIZE_20, nameW, 1)
+		else
+			UiFont(FONT_BOLD, FONT_SIZE_20)
+			UiText(abilityDisplayName(id))
+		end
+		UiPop()
+
+		-- 1-click merged Off / Seekers / Hiders / Both segmented bar
+		local teamX = innerW - cdW - gapCol - teamW - 10
+		UiPush()
+		UiTranslate(teamX, (rowH - 34) * 0.5)
+		local newSel, teamChanged = U.segmentedPills(teamOpts, activeSel, teamW, 34, { fontSize = FONT_SIZE_14 })
+		if teamChanged then
+			local nv = tonumber(newSel) or 0
+			if nv == 0 then
+				abCfg.enabled = false
+			else
+				abCfg.enabled = true
+				abCfg.team = (AC and AC.clampTeam and AC.clampTeam(nv)) or nv
+			end
+			markDirty()
+		end
+		UiPop()
+
+		-- 1-click cooldown multiplier pill bar
+		local baseCd = tonumber(def.cooldownSeconds) or 8
+		local rawCdOpts = (AC and AC.cooldownOptions and AC.cooldownOptions(baseCd)) or {}
+		local cdOpts = {}
+		for k = 1, #rawCdOpts do
+			cdOpts[k] = {
+				label = rawCdOpts[k].label,
+				value = rawCdOpts[k].value,
+				accent = enabled and { ar, ag, ab } or { 0.5, 0.5, 0.5 },
+			}
+		end
+		local curCd = tonumber(abCfg.cooldownSeconds) or baseCd
+		UiPush()
+		UiTranslate(innerW - cdW - 10, (rowH - 34) * 0.5)
+		local newCd, cdChanged = U.segmentedPills(cdOpts, curCd, cdW, 34, { fontSize = FONT_SIZE_14, dimmed = not enabled })
+		if cdChanged then
+			abCfg.cooldownSeconds = math.max(1, tonumber(newCd) or curCd)
+			markDirty()
+		end
+		UiPop()
+
+		UiPop()
+		y = y + rowH + rowGap
+		UiTranslate(0, rowH + rowGap)
+	end
+
+	return y + 4
 end
 
--- ============================================================
--- Public API
--- ============================================================
-
---- @summary Initialize the admin menu controller (no-op).
+--- @summary Initialize and reset the admin menu state.
 --- @return nil
 function A.init()
-	-- State is lazy-initialized on first open.
+	A._state.open = false
+	A._state.dirty = false
+	A._state.edit = nil
+	A._state.abilitiesEdit = nil
+	if A._state._pauseDisabled and isFn(SetBool) then
+		SetBool("game.disablepause", false)
+		A._state._pauseDisabled = false
+	end
 end
 
---- @summary Toggle the admin menu open/closed.
---- @param vm table The match view model
+--- @summary Check whether the admin menu panel is currently open.
+--- @return boolean True if open
+function A.isOpen()
+	return A._state ~= nil and A._state.open == true
+end
+
+--- @summary Toggle the host-only admin menu open or closed.
+--- @param vm table|nil Current match view model
 --- @return nil
 function A.toggle(vm)
 	if not vm or not vm.me or vm.me.isHost ~= true then return end
@@ -764,13 +518,17 @@ function A.toggle(vm)
 		if A._state.dirty then
 			pushToServer(vm)
 		end
+		if A._state._pauseDisabled and isFn(SetBool) then
+			SetBool("game.disablepause", false)
+			A._state._pauseDisabled = false
+		end
 	end
 end
 
---- @summary Process admin menu input and debounced server sync each frame.
---- @param _dt number Delta time since last tick
---- @param _ctx table The tick context
---- @param vm table|nil The match view model
+--- @summary Process admin menu hotkeys, pause button, and fast debounced server sync.
+--- @param _dt number Frame delta time
+--- @param _ctx table|nil Tick context
+--- @param vm table|nil Current match view model
 --- @return nil
 function A.tick(_dt, _ctx, vm)
 	if not vm or not vm.me or vm.me.isHost ~= true then
@@ -780,7 +538,33 @@ function A.tick(_dt, _ctx, vm)
 			A._state.abilitiesEdit = nil
 			A._state.dirty = false
 		end
+		if A._state._pauseDisabled and isFn(SetBool) then
+			SetBool("game.disablepause", false)
+			A._state._pauseDisabled = false
+		end
 		return
+	end
+
+	if A._state.open then
+		if isFn(SetBool) then
+			SetBool("game.disablepause", true)
+			A._state._pauseDisabled = true
+		end
+		if isFn(InputPressed) then
+			if InputPressed("pause") then
+				A.toggle(vm)
+				return
+			elseif InputPressed("1") then
+				A._state.activeTab = TAB_LOADOUT
+			elseif InputPressed("2") then
+				A._state.activeTab = TAB_ABILITIES
+			elseif InputPressed("3") then
+				A._state.activeTab = TAB_PRESETS
+			end
+		end
+	elseif A._state._pauseDisabled and isFn(SetBool) then
+		SetBool("game.disablepause", false)
+		A._state._pauseDisabled = false
 	end
 
 	if HS.input and HS.input.keyPressed and HS.input.keyPressed("adminMenu") then
@@ -795,16 +579,16 @@ function A.tick(_dt, _ctx, vm)
 
 	if A._state.open and A._state.dirty then
 		local t = now()
-		if (t - (A._state.lastChangeAt or 0)) >= (A._state.pushDelay or 0.25) then
+		if (t - (A._state.lastChangeAt or 0)) >= (A._state.pushDelay or 0.12) then
 			pushToServer(vm)
 		end
 	end
 end
 
---- @summary Draw the admin menu panel with tabbed content.
---- @param _dt number Delta time since last frame
---- @param _ctx table The draw context
---- @param vm table|nil The match view model
+--- @summary Render the frosted glass host admin menu panel.
+--- @param _dt number Frame delta time
+--- @param _ctx table|nil Draw context
+--- @param vm table|nil Current match view model
 --- @return nil
 function A.draw(_dt, _ctx, vm)
 	if not A._state.open then return end
@@ -812,92 +596,150 @@ function A.draw(_dt, _ctx, vm)
 	if not A._state.edit then ensureLoadoutState(vm) end
 	if not A._state.abilitiesEdit then ensureAbilitiesState(vm) end
 
+	local U = HS.cli.admin_ui
+	if not U then return end
+
 	UiMakeInteractive()
-	if LastInputDevice() == UI_DEVICE_GAMEPAD then
+	if isFn(LastInputDevice) and LastInputDevice() == UI_DEVICE_GAMEPAD then
 		UiSetCursorState(UI_CURSOR_HIDE_AND_LOCK)
 	end
 
-	-- Underlay
+	-- Subtle dark backdrop scrim matching the scoreboard
 	UiPush()
-	UiColor(0, 0, 0, 0.60)
+	UiColor(0, 0, 0, 0.34)
 	UiRect(UiWidth(), UiHeight())
 	UiPop()
 
-	local panelW = math.min(980, UiWidth() - 120)
-	local panelH = math.min(UiHeight() - 120, 860)
-	local x = UiCenter() - panelW / 2
-	local y = UiMiddle() - panelH / 2
-	local pad = 24
+	local panelW = math.min(980, math.max(680, UiWidth() - 96))
+	local panelH = math.min(800, math.max(520, UiHeight() - 108))
+	local x = math.floor(UiCenter() - panelW * 0.5)
+	local y = math.floor(UiMiddle() - panelH * 0.5)
+	local pad = 22
 
 	UiPush()
+	UiAlign("left top")
 	UiTranslate(x, y)
-	uiDrawPanel(panelW, panelH, 16)
+	U.glassPanel(panelW, panelH, 18, 1.0)
 
 	UiTranslate(pad, pad)
-	UiAlign("left top")
 	local innerW = panelW - pad * 2
 
-	-- Header row: title + close button
+	-- Header row: Title + live sync badge left, hotkey hint + Close pill right
+	local headerH = 38
 	UiPush()
-	UiColor(COLOR_WHITE)
+	UiAlign("left middle")
+	UiTranslate(0, headerH * 0.5)
 	UiFont(FONT_BOLD, FONT_SIZE_30)
-	UiText(hsT("hs.ui.adminMenu.title"))
+	UiTextShadow(0, 0, 0, 0.70, 2.0, 0.75)
+	UiColor(COLOR_WHITE)
+	local titleText = hsT("hs.ui.adminMenu.title")
+	UiText(titleText)
+	local titleW = UiGetTextSize(titleText)
+
+	-- Synced / Saving badge
+	local syncing = A._state.dirty == true
+	local statusLabel = syncing and hsT("hs.ui.adminMenu.syncing") or hsT("hs.ui.adminMenu.synced")
+	UiTranslate(titleW + 14, 1)
+	UiFont("regular.ttf", FONT_SIZE_14)
+	local sw = math.max(66, UiGetTextSize(statusLabel) + 20)
+	UiPush()
+	UiAlign("left middle")
+	if syncing then
+		UiColor(0.95, 0.75, 0.25, 0.20)
+	else
+		UiColor(0.28, 0.82, 0.48, 0.18)
+	end
+	UiRoundedRect(sw, 24, 12)
+	UiPush()
+	UiAlign("center middle")
+	UiTranslate(sw * 0.5, 0)
+	if syncing then
+		UiColor(1.0, 0.88, 0.45, 0.95)
+	else
+		UiColor(0.55, 0.96, 0.68, 0.95)
+	end
+	UiText(statusLabel)
+	UiPop()
+	UiPop()
+	UiPop()
+
+	local closeW = 104
+	UiPush()
+	UiAlign("right middle")
+	UiTranslate(innerW - closeW - 12, headerH * 0.5)
+	UiFont("regular.ttf", FONT_SIZE_14)
+	UiColor(1, 1, 1, 0.40)
+	UiText("F6 / ESC")
 	UiPop()
 
 	UiPush()
-	UiAlign("right top")
-	UiTranslate(innerW, 0)
-	if uiDrawSecondaryButton(hsT("hs.ui.adminMenu.close"), 120, false) then
+	UiTranslate(innerW - closeW, 2)
+	if U.pillButton(hsT("hs.ui.adminMenu.close"), closeW, 34, { fontSize = FONT_SIZE_18 }) then
 		A.toggle(vm)
 	end
 	UiPop()
 
-	UiTranslate(0, 42)
+	UiTranslate(0, headerH + 12)
 
-	-- Divider
-	drawDivider(innerW)
-	UiTranslate(0, 12)
-
-	-- Tab bar
+	-- Segmented tab bar
 	local tabs = {
 		hsT("hs.ui.adminMenu.tabLoadout"),
 		hsT("hs.ui.adminMenu.tabAbilities"),
+		hsT("hs.ui.adminMenu.tabPresets"),
 	}
-	local newTab = drawTabBar(tabs, A._state.activeTab, innerW)
-	if newTab ~= A._state.activeTab then
-		A._state.activeTab = newTab
+	A._state.activeTab = U.tabBar(tabs, A._state.activeTab, innerW)
+	UiTranslate(0, 52)
+
+	-- Scrollable viewport
+	local viewportH = math.max(160, panelH - pad * 2 - (headerH + 12 + 52))
+	local scrollKey = "loadoutScroll"
+	local contentKey = "loadoutContentH"
+	if A._state.activeTab == TAB_ABILITIES then
+		scrollKey = "abilitiesScroll"
+		contentKey = "abilitiesContentH"
+	elseif A._state.activeTab == TAB_PRESETS then
+		scrollKey = "presetsScroll"
+		contentKey = "presetsContentH"
 	end
-	UiTranslate(0, 48)
-
-	-- Divider below tabs
-	drawDivider(innerW)
-	UiTranslate(0, 12)
-
-	-- Scrollable content area
-	local headerUsed = pad + 42 + 12 + 36 + 48 + 1 + 12 + pad
-	local listH = math.max(120, panelH - headerUsed)
-
-	-- Determine scroll keys based on active tab
-	local scrollKey = A._state.activeTab == TAB_LOADOUT and "loadoutScroll" or "abilitiesScroll"
-	local contentKey = A._state.activeTab == TAB_LOADOUT and "loadoutContentH" or "abilitiesContentH"
 
 	handleScroll(scrollKey, contentKey)
 
-	UiWindow(innerW, listH, true)
+	local maxScrollPrev = math.max(0, A._state[contentKey] or 0)
+	local hasScrollbar = maxScrollPrev > 2
+	local contentW = hasScrollbar and (innerW - 12) or innerW
+
+	UiPush()
+	UiWindow(contentW, viewportH, true)
 	UiTranslate(0, A._state[scrollKey] or 0)
 
 	local contentH = 0
 	if A._state.activeTab == TAB_LOADOUT then
-		contentH = drawLoadoutContent(A._state.edit, innerW, vm)
+		contentH = drawLoadoutTab(A._state.edit, contentW)
 	elseif A._state.activeTab == TAB_ABILITIES then
-		contentH = drawAbilitiesContent(A._state.abilitiesEdit, innerW, vm)
+		contentH = drawAbilitiesTab(A._state.abilitiesEdit, contentW)
+	elseif A._state.activeTab == TAB_PRESETS and HS.cli and HS.cli.admin_presets and HS.cli.admin_presets.draw then
+		contentH = HS.cli.admin_presets.draw(contentW, vm, function(nextSettings)
+			if type(nextSettings) == "table" and type(nextSettings.abilitiesConfig) == "table" then
+				local AC = HS.abilities_config
+				A._state.abilitiesEdit = (AC and AC.normalize and AC.normalize(nextSettings.abilitiesConfig)) or nextSettings.abilitiesConfig
+			end
+			A._state.dirty = false
+		end)
 	end
+	UiPop()
 
-	-- Update scroll clamp
-	A._state[contentKey] = math.max(0, contentH - listH)
-	local scroll = A._state[scrollKey] or 0
-	if scroll > 0 then A._state[scrollKey] = 0 end
-	if scroll < -(A._state[contentKey]) then A._state[scrollKey] = -(A._state[contentKey]) end
+	local maxScroll = math.max(0, contentH - viewportH)
+	A._state[contentKey] = maxScroll
+	local curScroll = A._state[scrollKey] or 0
+	if curScroll > 0 then A._state[scrollKey] = 0 end
+	if curScroll < -maxScroll then A._state[scrollKey] = -maxScroll end
+
+	if maxScroll > 2 then
+		UiPush()
+		UiTranslate(innerW - 5, 0)
+		U.scrollbar(viewportH, maxScroll, A._state[scrollKey] or 0)
+		UiPop()
+	end
 
 	UiPop()
 end

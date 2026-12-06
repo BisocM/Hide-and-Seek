@@ -1,32 +1,5 @@
---- HUD world marker rendering — player and generic markers.
+--- HUD world marker rendering — generic markers.
 --- Depends on globals: _hud (from hud_runtime.lua)
-
---- @summary Draw world markers for a list of players.
---- @param players table Array of player IDs to draw markers for
---- @param lineOfSightRequired boolean Whether markers require line of sight
---- @param maxRange number|nil Maximum range for marker visibility
---- @param color table|nil RGBA color table for markers
---- @return nil
-function hudDrawPlayerWorldMarkers(players, lineOfSightRequired, maxRange, color)
-	local markers = {}
-	for i=1,#players do
-		local p = players[i]
-		if not IsPlayerLocal(p) and GetPlayerHealth(p) > 0 and not IsPlayerDisabled(p) and IsPlayerValid(p) then
-				markers[1 + #markers] = {
-					pos=VecAdd(GetPlayerTransform(p).pos, Vec(0, 1.0, 0)),
-					offset = Vec(0, 1.2, 0),
-					color= color or COLOR_WHITE,
-					label=(HS.engine and HS.engine.playerName and HS.engine.playerName(p)) or GetPlayerName(p),
-					lineOfSightRequired = lineOfSightRequired,
-					maxRange = maxRange or 9999.0,
-					icon = "ui/hud/team-direction.png",
-				drawIconInView = false,
-				player = p
-			}
-		end
-	end
-	hudDrawWorldMarkers(markers)
-end
 
 --- @summary Draw dynamic in-world markers on the HUD.
 --- @param markers table Array of marker descriptors with pos, color, label, etc.
@@ -45,7 +18,8 @@ function hudDrawWorldMarkers(markers)
 		UiPush()
 		local marker = markers[i]
 
-		local vehicle = marker.player and GetPlayerVehicle(marker.player) or 0
+		local playerValid = marker.player and (type(IsPlayerValid) ~= "function" or IsPlayerValid(marker.player))
+		local vehicle = playerValid and GetPlayerVehicle(marker.player) or 0
 		if vehicle > 0 then
 			marker.offset = { marker.offset[1], marker.offset[2] - 1.0, marker.offset[3] }
 		end
@@ -101,6 +75,10 @@ function hudDrawWorldMarkers(markers)
 			if marker.lineOfSightRequired then
 				QueryRequire("physical")
 
+				local localId = (type(GetLocalPlayer) == "function") and GetLocalPlayer() or 0
+				if localId > 0 and type(QueryRejectPlayer) == "function" then
+					QueryRejectPlayer(localId)
+				end
 				if marker.player then
 					if vehicle > 0 then
 						QueryRejectVehicle(vehicle)
@@ -192,7 +170,7 @@ function hudDrawWorldMarkers(markers)
 				end
 			end
 
-			local player = marker.player
+			local player = playerValid and marker.player or nil
 			if player then
 				if not _hud.healthBarData[player] then
 					_hud.healthBarData[player] = { damage=0, decay=-1.0, alpha=0.0, health = GetPlayerHealth(player) }

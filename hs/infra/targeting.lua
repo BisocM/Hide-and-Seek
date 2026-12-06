@@ -4,8 +4,9 @@ HS.infra.targeting = HS.infra.targeting or {}
 
 local T = HS.infra.targeting
 
-local TAG_AIM_OFFSET = Vec(0, 1.2, 0)
-local TAG_AIM_DOT_MIN = 0.97
+local TAG_AIM_OFFSET = Vec(0, 1.1, 0)
+local TAG_TORSO_OFFSET = Vec(0, 0.75, 0)
+local TAG_AIM_DOT_MIN = 0.96
 
 --- @param state table The current game state
 --- @param seekerId number The seeker player ID
@@ -54,29 +55,47 @@ local function pickUnderCrosshair(playerId)
 end
 
 --- @param camPos table The camera position vector
+--- @param seekerId number The seeker player ID to exclude from raycast
 --- @param targetId number The target player ID to check visibility of
 --- @return boolean True if line of sight exists to the target
-local function hasLineOfSight(camPos, targetId)
+local function hasLineOfSight(camPos, seekerId, targetId)
 	if not HS.infra.players.isValid(targetId) then return false end
-	local targetPos = aimPos(targetId)
-	local to = VecSub(targetPos, camPos)
-	local dist = VecLength(to)
-	if dist <= 0.001 then return true end
+	local targetTr = GetPlayerTransform(targetId)
+	if type(targetTr) ~= "table" or type(targetTr.pos) ~= "table" then return false end
 
-	QueryRequire("physical")
-	local dir = VecNormalize(to)
-	local hit, hitDist, _n, shape = QueryRaycast(camPos, dir, dist, 0.15, true)
-	if not hit then return true end
-	if shape ~= nil and shape ~= 0 then
-		local b = GetShapeBody(shape)
-		if b ~= 0 then
-			local p = GetBodyPlayer(b)
-			if type(p) == "number" and p == targetId then
+	local offsets = { TAG_AIM_OFFSET, TAG_TORSO_OFFSET }
+	local smokeNow = (HS.infra and HS.infra.clock and HS.infra.clock.now and HS.infra.clock.now()) or 0
+	for i = 1, #offsets do
+		local targetPos = VecAdd(targetTr.pos, offsets[i])
+		local smokeBlocked = HS.infra and HS.infra.smoke and HS.infra.smoke.blocksSegment
+			and HS.infra.smoke.blocksSegment(camPos, targetPos, smokeNow)
+		if not smokeBlocked then
+			local to = VecSub(targetPos, camPos)
+			local dist = VecLength(to)
+			if dist <= 0.001 then return true end
+
+			QueryRequire("physical")
+			if type(QueryRejectPlayer) == "function" and HS.infra.players.isValid(seekerId) then
+				QueryRejectPlayer(seekerId)
+			end
+			local dir = VecNormalize(to)
+			local hit, hitDist, _n, shape = QueryRaycast(camPos, dir, dist, 0.15, true)
+			if not hit then return true end
+			if shape ~= nil and shape ~= 0 then
+				local b = GetShapeBody(shape)
+				if b ~= 0 then
+					local p = GetBodyPlayer(b)
+					if type(p) == "number" and p == targetId then
+						return true
+					end
+				end
+			end
+			if (tonumber(hitDist) or 0) >= dist - 0.35 then
 				return true
 			end
 		end
 	end
-	return (tonumber(hitDist) or 0) >= dist - 0.35
+	return false
 end
 
 --- @param state table The current game state
@@ -107,7 +126,7 @@ local function inRangeAndAim(state, seekerId, targetId, range)
 			return false
 		end
 	end
-	if not hasLineOfSight(camPos, targetId) then return false end
+	if not hasLineOfSight(camPos, seekerId, targetId) then return false end
 	return true
 end
 
@@ -149,7 +168,7 @@ function T.findTagTarget(state, seekerId, range)
 				if dist > 0.001 then
 					local dir = VecNormalize(to)
 					local dot = VecDot(dir, fwd)
-					if dot > bestDot and hasLineOfSight(camPos, pid) then
+					if dot > bestDot and hasLineOfSight(camPos, seekerId, pid) then
 						bestDot = dot
 						best = pid
 					end

@@ -38,13 +38,13 @@ local function withPhysicalQuery(opts)
 			requirePhysical = false
 		end
 		if requirePhysical then
-			pcall(QueryRequire, "physical")
+			QueryRequire("physical")
 		end
 	end
 	if type(QueryRejectBody) == "function" and type(opts) == "table" then
 		local rejectBodyId = tonumber(opts.rejectBodyId) or 0
 		if rejectBodyId > 0 then
-			pcall(QueryRejectBody, rejectBodyId)
+			QueryRejectBody(rejectBodyId)
 		end
 	end
 end
@@ -69,12 +69,6 @@ function S.vecDist(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return 0
 	end
-	if HS.util and HS.util.vecDist then
-		local ok, d = pcall(HS.util.vecDist, a, b)
-		if ok then
-			return tonumber(d) or 0
-		end
-	end
 	local dx = (tonumber(a[1]) or 0) - (tonumber(b[1]) or 0)
 	local dy = (tonumber(a[2]) or 0) - (tonumber(b[2]) or 0)
 	local dz = (tonumber(a[3]) or 0) - (tonumber(b[3]) or 0)
@@ -85,11 +79,10 @@ end
 --- @param pos table The position vector to test
 --- @return boolean True if the point is in water
 function S.isPointInWater(pos)
-	if type(IsPointInWater) ~= "function" then
+	if type(IsPointInWater) ~= "function" or type(pos) ~= "table" then
 		return false
 	end
-	local ok, inWater = pcall(IsPointInWater, pos)
-	return ok and inWater == true
+	return IsPointInWater(pos) == true
 end
 
 --- @summary Test whether a point lies within an axis-aligned bounding box.
@@ -163,8 +156,8 @@ function S.hasOverheadCover(pos, opts)
 	local probeHeight = math.max(0.5, optNumber(type(opts) == "table" and opts.coverProbeHeight, 7.0))
 	local start = VecAdd(pos, Vec(0, startOffset, 0))
 	withPhysicalQuery(opts)
-	local ok, hit, dist = pcall(QueryRaycast, start, Vec(0, 1, 0), probeHeight)
-	if not ok or hit ~= true then
+	local hit, dist = QueryRaycast(start, Vec(0, 1, 0), probeHeight)
+	if hit ~= true then
 		return false
 	end
 	return (tonumber(dist) or probeHeight) < (probeHeight - 0.05)
@@ -193,38 +186,26 @@ function S.hasLineOfSight(fromPos, toPos, opts)
 	end
 	local dir = VecScale(delta, 1.0 / dist)
 	withPhysicalQuery(opts)
-	local ok, hit, hitDist = pcall(QueryRaycast, start, dir, dist)
-	if not ok or hit ~= true then
+	local hit, hitDist = QueryRaycast(start, dir, dist)
+	if hit ~= true then
 		return true
 	end
 	local d = tonumber(hitDist) or 0
 	return d >= (dist - 0.05)
 end
 
---- @summary Query whether any physical body occupies the given AABB.
+--- @summary Query whether any physical shape occupies the given AABB.
 --- @param minPos table The minimum corner of the AABB
 --- @param maxPos table The maximum corner of the AABB
 --- @param opts table|nil Query options with requirePhysical and rejectBodyId
---- @return boolean True if the AABB is blocked by a physical body
+--- @return boolean True if the AABB is blocked by a physical shape
 function S.queryBlockedAabb(minPos, maxPos, opts)
-	if type(QueryAabb) ~= "function" then
+	if type(QueryAabbShapes) ~= "function" then
 		return false
 	end
 	withPhysicalQuery(opts)
-	local ok, v = pcall(QueryAabb, minPos, maxPos)
-	if not ok then
-		return false
-	end
-	if type(v) == "boolean" then
-		return v == true
-	end
-	if type(v) == "number" then
-		return v > 0
-	end
-	if type(v) == "table" then
-		return #v > 0
-	end
-	return false
+	local shapes = QueryAabbShapes(minPos, maxPos)
+	return type(shapes) == "table" and #shapes > 0
 end
 
 --- @summary Raycast downward to find the ground position below a point.
@@ -243,8 +224,8 @@ function S.resolveGroundPoint(pos, opts)
 	local groundOffset = optNumber(type(opts) == "table" and opts.groundOffset, 0.2)
 	local start = VecAdd(pos, Vec(0, castHeight, 0))
 	withPhysicalQuery(opts)
-	local ok, hit, dist = pcall(QueryRaycast, start, Vec(0, -1, 0), castDistance)
-	if not ok or hit ~= true then
+	local hit, dist = QueryRaycast(start, Vec(0, -1, 0), castDistance)
+	if hit ~= true then
 		return nil
 	end
 	local d = tonumber(dist) or 0
@@ -265,10 +246,7 @@ function S.hasHeadClearance(pos, opts)
 	local clearance = optNumber(type(opts) == "table" and opts.headClearance, 1.95)
 	local start = VecAdd(pos, Vec(0, 0.15, 0))
 	withPhysicalQuery(opts)
-	local ok, hit, dist = pcall(QueryRaycast, start, Vec(0, 1, 0), clearance)
-	if not ok then
-		return true
-	end
+	local hit, dist = QueryRaycast(start, Vec(0, 1, 0), clearance)
 	if hit ~= true then
 		return true
 	end
@@ -388,9 +366,9 @@ function S.findSafeExitTransformAroundBody(bodyId, fallbackTr, opts)
 
 	local bodyBoundsMin = nil
 	local bodyBoundsMax = nil
-	if type(GetBodyBounds) == "function" then
-		local ok, mn, mx = pcall(GetBodyBounds, body)
-		if ok and type(mn) == "table" and type(mx) == "table" then
+	if type(GetBodyBounds) == "function" and (type(IsHandleValid) ~= "function" or IsHandleValid(body)) then
+		local mn, mx = GetBodyBounds(body)
+		if type(mn) == "table" and type(mx) == "table" then
 			bodyBoundsMin = mn
 			bodyBoundsMax = mx
 			local cx = ((tonumber(mn[1]) or 0) + (tonumber(mx[1]) or 0)) * 0.5

@@ -36,13 +36,17 @@ local function mimicId()
 	return ((HS.abilities and HS.abilities.ids and HS.abilities.ids.mimicProp) or "mimic_prop")
 end
 
+--- @param st table|nil The game state
 --- @param ctx table|nil The reducer context containing abilityDefs
 --- @return number The mimic ability cooldown in seconds
-local function mimicCooldownSeconds(ctx)
+local function mimicCooldownSeconds(st, ctx)
 	local defs = type(ctx and ctx.abilityDefs) == "table" and ctx.abilityDefs or nil
 	local def = defs and defs[mimicId()] or nil
 	if type(def) ~= "table" and HS.abilities and HS.abilities.def then
 		def = HS.abilities.def(mimicId())
+	end
+	if HS.abilities_config and HS.abilities_config.cooldownFor and type(def) == "table" then
+		return HS.abilities_config.cooldownFor(st and st.settings, def)
 	end
 	return math.max(0, tonumber(def and def.cooldownSeconds) or 0)
 end
@@ -84,7 +88,7 @@ local function handleHurts(st, tickInput, ctx)
 	local events = {}
 	local hurts = type(tickInput) == "table" and tickInput.hurts or nil
 	local now = tonumber(tickInput and tickInput.now) or 0
-	local cd = mimicCooldownSeconds(ctx)
+	local cd = mimicCooldownSeconds(st, ctx)
 	if type(hurts) ~= "table" or #hurts == 0 then
 		return events
 	end
@@ -96,11 +100,45 @@ local function handleHurts(st, tickInput, ctx)
 		local h = hurts[i]
 		local victimId = tonumber(h and h.victimId) or 0
 		local attackerId = tonumber(h and h.attackerId) or 0
-		if victimId > 0 then
-			breakMimic(st, victimId, now, cd)
+		local beforeHp = tonumber(h and h.before) or 1.0
+		local victim = victimId > 0 and st.players and st.players[victimId] or nil
+		local attacker = attackerId > 0 and st.players and st.players[attackerId] or nil
+		local blocked = false
+
+		if victim and victim.out ~= true and attacker and attackerId ~= victimId then
+			if st.settings and st.settings.tagOnlyMode == true then
+				blocked = true
+			elseif attacker.team == victim.team then
+				-- Block friendly fire between teammates.
+				blocked = true
+			elseif victim.team == HS.const.TEAM_SEEKERS and attacker.team == HS.const.TEAM_HIDERS then
+				local graceEndsAt = tonumber(st.seekerGraceEndsAt) or 0
+				local graceExpired = graceEndsAt <= 0 or now >= graceEndsAt
+				local canKill = st.phase == HS.const.PHASE_SEEKING
+					and st.settings
+					and st.settings.allowHidersKillSeekers == true
+					and st.settings.tagOnlyMode ~= true
+					and graceExpired
+				if not canKill then
+					blocked = true
+				end
+			elseif victim.team == HS.const.TEAM_HIDERS and attacker.team == HS.const.TEAM_SEEKERS and st.phase == HS.const.PHASE_HIDING then
+				blocked = true
+			end
 		end
-		if attackerId > 0 then
-			breakMimic(st, attackerId, now, cd)
+
+		if blocked and victimId > 0 then
+			events[#events + 1] = {
+				type = E.SRV_RESTORE_HEALTH,
+				payload = { playerId = victimId, health = math.max(0.1, beforeHp) },
+			}
+		else
+			if victimId > 0 then
+				breakMimic(st, victimId, now, cd)
+			end
+			if attackerId > 0 then
+				breakMimic(st, attackerId, now, cd)
+			end
 		end
 	end
 	return events
@@ -114,7 +152,7 @@ local function handleDeaths(st, tickInput, ctx)
 	local events = {}
 	local deaths = type(tickInput) == "table" and tickInput.deaths or nil
 	local now = tonumber(tickInput and tickInput.now) or 0
-	local cd = mimicCooldownSeconds(ctx)
+	local cd = mimicCooldownSeconds(st, ctx)
 	if type(deaths) ~= "table" or #deaths == 0 then
 		return events
 	end
@@ -142,9 +180,9 @@ local function handleDeaths(st, tickInput, ctx)
 				end
 
 				if victim.team == HS.const.TEAM_HIDERS then
-					-- tagOnlyMode: block seeker→hider damage kills (restore health)
-					local attackerIsSeeker = attacker and attacker.team == HS.const.TEAM_SEEKERS and attacker.out ~= true
-					if st.settings and st.settings.tagOnlyMode == true then
+					local attackerIsFriendly = attacker and attacker.team == HS.const.TEAM_HIDERS and attackerId ~= victimId
+					local attackerIsSeekerInHide = attacker and attacker.team == HS.const.TEAM_SEEKERS and st.phase == HS.const.PHASE_HIDING
+					if (st.settings and st.settings.tagOnlyMode == true) or attackerIsFriendly or attackerIsSeekerInHide then
 						events[#events + 1] = {
 							type = E.SRV_RESTORE_HEALTH,
 							payload = { playerId = victimId, health = 1.0 },
@@ -152,6 +190,12 @@ local function handleDeaths(st, tickInput, ctx)
 					elseif st.settings and st.settings.infectionMode == true then
 						victim.team = HS.const.TEAM_SEEKERS
 						victim.out = false
+						if attacker and attackerId > 0 and attackerId ~= victimId and attacker.team == HS.const.TEAM_SEEKERS then
+							local ap = M.ensurePlayer(st, attackerId)
+							if ap and type(ap.stats) == "table" then
+								ap.stats.kills = (tonumber(ap.stats.kills) or 0) + 1
+							end
+						end
 						events[#events + 1] = {
 							type = E.SRV_PLAYER_TO_TEAM,
 							payload = {
@@ -171,6 +215,12 @@ local function handleDeaths(st, tickInput, ctx)
 						)
 					else
 						victim.out = true
+						if attacker and attackerId > 0 and attackerId ~= victimId and attacker.team == HS.const.TEAM_SEEKERS then
+							local ap = M.ensurePlayer(st, attackerId)
+							if ap and type(ap.stats) == "table" then
+								ap.stats.kills = (tonumber(ap.stats.kills) or 0) + 1
+							end
+						end
 						events[#events + 1] = {
 							type = E.SRV_PLAYER_TO_SPECTATOR,
 							payload = { playerId = victimId },
@@ -189,11 +239,25 @@ local function handleDeaths(st, tickInput, ctx)
 					local attackerIsHider = attacker and attacker.team == HS.const.TEAM_HIDERS and attacker.out ~= true
 					local graceEndsAt = tonumber(st.seekerGraceEndsAt) or 0
 					local graceExpired = graceEndsAt <= 0 or now >= graceEndsAt
-					local canKill = st.settings and st.settings.allowHidersKillSeekers == true and st.settings.tagOnlyMode ~= true and graceExpired
+					local canKill = st.phase == HS.const.PHASE_SEEKING
+						and st.settings
+						and st.settings.allowHidersKillSeekers == true
+						and st.settings.tagOnlyMode ~= true
+						and graceExpired
 					local isSelfOrEnv = method == "self" or attackerId <= 0 or attacker == nil
-					if attackerIsHider and canKill then
+					if st.phase == HS.const.PHASE_HIDING then
+						-- Seekers are frozen and invulnerable during hiding phase.
+						events[#events + 1] = {
+							type = E.SRV_RESTORE_HEALTH,
+							payload = { playerId = victimId, health = 1.0 },
+						}
+					elseif attackerIsHider and canKill then
 						-- Hider legitimately kills seeker
 						victim.out = true
+						local ap = M.ensurePlayer(st, attackerId)
+						if ap and type(ap.stats) == "table" then
+							ap.stats.kills = (tonumber(ap.stats.kills) or 0) + 1
+						end
 						events[#events + 1] = {
 							type = E.SRV_PLAYER_TO_SPECTATOR,
 							payload = { playerId = victimId },
@@ -205,7 +269,7 @@ local function handleDeaths(st, tickInput, ctx)
 							tostring(d and d.cause or ""),
 							attackerName, resolveName(names, victimId), 0
 						)
-					elseif isSelfOrEnv then
+					elseif isSelfOrEnv and not (st.settings and st.settings.tagOnlyMode == true) then
 						-- Seeker dies to self/environment — allow the death
 						victim.out = true
 						events[#events + 1] = {
@@ -218,7 +282,7 @@ local function handleDeaths(st, tickInput, ctx)
 							"", resolveName(names, victimId), 0
 						)
 					else
-						-- Friendly fire or unauthorized hider kill — restore health
+						-- Friendly fire, tag-only mode, or unauthorized hider kill — restore health
 						events[#events + 1] = {
 							type = E.SRV_RESTORE_HEALTH,
 							payload = { playerId = victimId, health = 1.0 },
@@ -236,7 +300,10 @@ end
 --- @param ctx table|nil The reducer context
 --- @return nil
 local function pruneMimicState(st, now, ctx)
-	local cd = mimicCooldownSeconds(ctx)
+	local cd = mimicCooldownSeconds(st, ctx)
+	local defs = type(ctx and ctx.abilityDefs) == "table" and ctx.abilityDefs or nil
+	local mimicDef = (defs and defs[mimicId()]) or (HS.abilities and HS.abilities.def and HS.abilities.def(mimicId())) or nil
+	local AC = HS.abilities_config
 	if st.phase ~= HS.const.PHASE_HIDING and st.phase ~= HS.const.PHASE_SEEKING then
 		for _, pid in ipairs(M.sortedPlayerIds(st)) do
 			local p = st.players[pid]
@@ -253,13 +320,54 @@ local function pruneMimicState(st, now, ctx)
 		if type(ab) == "table" then
 			local untilAt = tonumber(ab.armedUntil) or 0
 			if untilAt > 0 then
-				local validRole = p.team == HS.const.TEAM_HIDERS and p.out ~= true
+				local allowedTeam = (AC and AC.isAllowedForPlayer and mimicDef and AC.isAllowedForPlayer(st.settings, mimicDef, p.team))
+					or (p.team == HS.const.TEAM_HIDERS)
+				local blockedPhase = (st.phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS)
+				local validRole = allowedTeam and not blockedPhase and p.out ~= true
 				if not validRole or now >= untilAt then
 					breakMimic(st, pid, now, cd)
 				end
 			end
 		end
 	end
+end
+
+--- @param st table The game state (mutated in place)
+--- @param now number The current server timestamp
+--- @return table An array of taunt execution events for eligible hiders
+local function handleAutoTaunts(st, now)
+	local events = {}
+	if st.phase ~= HS.const.PHASE_SEEKING then
+		return events
+	end
+	local interval = tonumber(st.settings and st.settings.autoTauntSeconds) or 0
+	if interval <= 0 then
+		return events
+	end
+	local cd = tonumber(HS.const and HS.const.TAUNT_COOLDOWN_SECONDS) or 5.0
+	local roundNum = tonumber(st.round) or 0
+	for _, pid in ipairs(M.sortedPlayerIds(st)) do
+		local p = st.players[pid]
+		if p and p.team == HS.const.TEAM_HIDERS and p.out ~= true then
+			local lastAt = tonumber(p.lastAutoTauntAt) or 0
+			if lastAt <= 0 then
+				p.lastAutoTauntAt = now
+			elseif (now - lastAt) >= interval and now >= (tonumber(p.tauntReadyAt) or 0) then
+				p.lastAutoTauntAt = now
+				p.tauntReadyAt = now + cd
+				local variant = ((pid * 11 + math.floor(now) * 3 + roundNum * 7) % 4) + 1
+				events[#events + 1] = {
+					type = E.SRV_TAUNT_EXECUTE,
+					payload = {
+						playerId = pid,
+						variant = variant,
+						auto = true,
+					},
+				}
+			end
+		end
+	end
+	return events
 end
 
 --- @summary Apply a tick update to the game state, processing hurts, deaths, phase transitions, and round logic.
@@ -321,6 +429,12 @@ function T.reduce(state, tickInput, ctx)
 			else
 				st.seekerGraceEndsAt = 0
 			end
+			for _, pid in ipairs(M.sortedPlayerIds(st)) do
+				local p = st.players[pid]
+				if p and p.team == HS.const.TEAM_HIDERS and p.out ~= true then
+					p.lastAutoTauntAt = now
+				end
+			end
 			events[#events + 1] = I.setPhase(st, HS.const.PHASE_SEEKING, now)
 			events[#events + 1] = E.clientToast({ key = "hs.toast.seekStarted" }, 1.3, nil, 0)
 		end
@@ -340,6 +454,7 @@ function T.reduce(state, tickInput, ctx)
 			appendAll(events, I.endRound(st, HS.const.WIN_HIDERS, now))
 			return st, events
 		end
+		appendAll(events, handleAutoTaunts(st, now))
 		return st, events
 	end
 
@@ -347,7 +462,7 @@ function T.reduce(state, tickInput, ctx)
 		if now >= (tonumber(st.phaseEndsAt) or 0) then
 			local roundsToPlay = tonumber(st.settings and st.settings.roundsToPlay) or 0
 			if roundsToPlay > 0 and (tonumber(st.round) or 0) >= roundsToPlay then
-				I.resetToSetup(st)
+				events[#events + 1] = I.resetToSetup(st)
 				events[#events + 1] = E.clientToast({ key = "hs.toast.matchComplete" }, 2.2, nil, 0)
 				return st, events
 			end
@@ -359,7 +474,7 @@ function T.reduce(state, tickInput, ctx)
 			end
 			I.ensureRoundTeams(st)
 			if not I.canStartRound(st) then
-				I.resetToSetup(st)
+				events[#events + 1] = I.resetToSetup(st)
 				events[#events + 1] = E.clientToast({ key = "hs.toast.needPlayersPerTeam" }, 1.8, nil, 0)
 				return st, events
 			end

@@ -209,3 +209,24 @@ function C.teamJoin(teamId, playerId, clientTime)
 		teamId = tonumber(teamId) or 0,
 	}, playerId, clientTime)
 end
+
+--- @summary Send a taunt command for an alive hider to play an audible whistle.
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
+function C.taunt(playerId, clientTime)
+	local T = HS.contracts and HS.contracts.commandTypes
+	return C.send(T and T.TAUNT or "taunt", {}, playerId, clientTime)
+end
+
+--- @summary Send an apply_preset command (host-only) to switch match rules and ability balance.
+--- @param presetId string The preset identifier to apply
+--- @param playerId number|nil The player ID, defaults to local player
+--- @param clientTime number|nil The client timestamp
+--- @return boolean True if the command was sent successfully
+function C.applyPreset(presetId, playerId, clientTime)
+	local T = HS.contracts and HS.contracts.commandTypes
+	return C.send(T and T.APPLY_PRESET or "apply_preset", {
+		presetId = tostring(presetId or ""),
+	}, playerId, clientTime)
+end

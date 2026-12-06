@@ -108,8 +108,10 @@ function S.emptySnapshot()
 		},
 		players = {
 			teamOf = {},
+			baseTeamOf = {},
 			readyOf = {},
 			outOf = {},
+			statsOf = {},
 		},
 		abilities = {
 			readyAt = {},

@@ -15,146 +15,56 @@ function hsT(key, params)
 end
 
 
-_titleAlpha = nil
-
-shared._hud = {}
-
 _hud = {
-	damageIndicators = {},
-	settings = {initiated = false, visible = false, animation = 0.0},
+	gameIsSetup = false,
+	settings = { initiated = false, visible = false, animation = 0.0 },
 	healthBarData = {},
-	endSoundStarted = false,
 	bannerQueue = {},
-	fade = { active = false, t = 0.0, fadeIn = 0.0, hold = 0.0, fadeOut = 0.0, alpha = 1.0}
 }
 
 
 --- @summary Initialize the HUD subsystem.
---- @param useDamageIndicators boolean Whether to enable directional damage indicators
+--- @param _useDamageIndicators boolean|nil Unused legacy flag kept for call compatibility
 --- @return nil
-function hudInit(useDamageIndicators)
-	shared._hud.useDamageIndicators = useDamageIndicators
-	shared._hud.gameIsSetup = false
+function hudInit(_useDamageIndicators)
+	_hud.gameIsSetup = false
+	_hud.healthBarData = {}
+	_hud.bannerQueue = {}
 end
 
---- @summary Process HUD-related events and health bar updates.
+--- @summary Process HUD-related health bar updates for players.
 --- @param dt number Delta time in seconds
 --- @return nil
 function hudTick(dt)
-	local c = GetEventCount("playerhurt")
-	for i=1,c do
-		local victim, before, after, attacker, _point, _impulse = GetEvent("playerhurt", i)
-		if attacker ~= 0 and math.ceil((before-after)*100) > 0 then
-			if shared._hud.useDamageIndicators and victim == GetLocalPlayer() then
-				client._receiveDamage(attacker)
-			end
-		end
-	end
-
 	for p in Players() do
-		if not _hud.healthBarData[p] then
-			_hud.healthBarData[p] = { damage=0, decay=-1.0, alpha=0.0, health = GetPlayerHealth(p) }
+		if type(IsPlayerValid) ~= "function" or IsPlayerValid(p) then
+			if not _hud.healthBarData[p] then
+				_hud.healthBarData[p] = { damage = 0, decay = -1.0, alpha = 0.0, health = GetPlayerHealth(p) }
+			end
+
+			local hbData = _hud.healthBarData[p]
+
+			local currentHealth = GetPlayerHealth(p)
+			if currentHealth < hbData.health then
+				local damage = hbData.health - currentHealth
+				hbData.damage = hbData.damage + damage
+				hbData.decay = 2.0
+			else
+				hbData.decay = hbData.decay - dt
+			end
+
+			if currentHealth <= 0.0 then
+				hbData.alpha = 0.0
+			end
+
+			if hbData.decay <= 0.0 then
+				hbData.decay = 0.0
+				hbData.damage = clamp(hbData.damage - dt, 0.0, 1.0)
+			end
+
+			hbData.health = currentHealth
 		end
-
-		local hbData = _hud.healthBarData[p]
-
-		local currentHealth = GetPlayerHealth(p)
-		if currentHealth < hbData.health then
-			local damage = hbData.health - currentHealth
-			hbData.damage = hbData.damage + damage
-			hbData.decay = 2.0
-		else
-			hbData.decay = hbData.decay - dt
-		end
-
-		if currentHealth <= 0.0 then
-			hbData.alpha = 0.0
-		end
-
-		if hbData.decay <= 0.0 then
-			hbData.decay = 0.0
-			hbData.damage = clamp(hbData.damage - dt, 0.0, 1.0)
-		end
-
-		hbData.health = currentHealth
 	end
-
-end
-
-
---- @summary Draw a countdown timer on the screen.
---- @param time number Time remaining in seconds
---- @param alpha number|nil Opacity override
---- @return nil
-function hudDrawTimer(time, alpha)
-
-	if time > 10 then
-		_hud.endSoundStarted = false
-	elseif not _hud.endSoundStarted and time <= 10 then
-		_hud.endSoundStarted = true
-		UiSound("timer/10-s-timer.ogg")
-	end
-
-	local a = 1.0
-	if alpha then
-		a = alpha
-	end
-
-	if time < 0 then
-		time = 0
-	end
-
-	local t = math.ceil(time)
-	local m = math.floor(t/60)
-	local s = math.ceil(t-m*60)
-
-	UiPush()
-	UiAlign("center top")
-	UiTranslate(UiCenter(), 40)
-
-	local width = 138
-	local height = 52
-
-	UiColor(COLOR_BLACK_TRNSP[1], COLOR_BLACK_TRNSP[2], COLOR_BLACK_TRNSP[3], COLOR_BLACK_TRNSP[4] * a)
-	UiRoundedRect(width, height, 8)
-
-	if time <= 10.0 then
-		UiColor(0.83, 0.34, 0.34, a)
-	else
-		UiColor(COLOR_WHITE[1], COLOR_WHITE[2], COLOR_WHITE[3], COLOR_WHITE[4] * a)
-	end
-	UiFont(FONT_BOLD, FONT_SIZE_36)
-
-	UiPush()
-	UiAlign("center middle")
-	UiTranslate(0, height/2)
-
-	UiText(":")
-
-	UiAlign("left middle")
-
-	UiPush()
-	local w, h, x, y = UiGetTextSize("00")
-	UiTranslate(-(w + 10), 0)
-	if m < 10 then
-		UiText("0"..m)
-	else
-		UiText(m)
-	end
-	UiPop()
-
-	UiPush()
-	UiTranslate(10, 0)
-	if s < 10 then
-		UiText("0"..s)
-	else
-		UiText(s)
-	end
-	UiPop()
-
-	UiPop()
-
-	UiPop()
 end
 
 --- @summary Queue an animated banner to be shown on screen.
@@ -164,347 +74,6 @@ end
 --- @return nil
 function hudShowBanner(text, color, textColor)
 	_hud.bannerQueue[#_hud.bannerQueue + 1] = { text = text, color = color, textColor = textColor, time = 0.0 }
-end
-
---- @summary Draw an animated title banner.
---- @param dt number Delta time in seconds
---- @param title string The title text to display
---- @param show boolean|nil Whether to show or hide the title
---- @return nil
-function hudDrawTitle(dt, title, show)
-
-	if not _titleState then
-		_titleState = { time = 0, show = false }
-		_titleAlpha = 0.0
-	end
-
-	_titleState.time = _titleState.time + dt
-
-	if show == nil then
-		if _titleState.time > 5 then
-			show = false
-		else
-			show = true
-		end
-	end
-
-	if show ~= _titleState.show then
-		_titleState.show = show
-		if show then
-			SetValue("_titleAlpha", 1, "cosine", 0.25)
-		else
-			SetValue("_titleAlpha", 0, "cosine", 0.25)
-		end
-	end
-
-	if _titleAlpha > 0 and not GetBool("game.map.enabled") then
-		UiPush()
-		UiTranslate(0, 140*_titleAlpha-140)
-		uiDrawPanel(UiWidth(), 140)
-		UiColor(COLOR_WHITE)
-		UiFont("bold.ttf", FONT_SIZE_80)
-		UiAlign("center middle")
-		local w, h = UiGetTextSize(title)
-		UiTranslate(UiCenter(), 70)
-		UiText(title)
-		UiPop()
-	end
-end
-
---- @summary Draw a centered information message panel.
---- @param message string The message to display
---- @param alpha number|nil Opacity of the panel
---- @return nil
-function hudDrawInformationMessage(message, alpha)
-	UiPush()
-	UiTranslate(UiCenter(), 190)
-	uiDrawTextPanel(message, alpha)
-	UiPop()
-end
-
---- @summary Draw a large numeric countdown in the center of the screen.
---- @param time number Time remaining in seconds
---- @return nil
-function hudDrawCountDown(time)
-	if time <= 0.0 then return end
-
-	local alpha = clamp(time/0.25, 0.0, 1.0)
-
-	UiPush()
-	UiFont(FONT_BOLD, 100)
-	UiColor(1,1,1, alpha)
-	UiTextShadow(0,0,0,0.5 * alpha,2.0)
-	UiTranslate(UiCenter(), 310)
-	UiAlign("center middle")
-	UiScale(2,2)
-	UiText(tostring(math.ceil(time)))
-	UiPop()
-end
-
---- @summary Draw a respawn countdown for the local player.
---- @param time number|nil Time remaining until respawn
---- @return nil
-function hudDrawRespawnTimer(time)
-
-	local alive = time == nil or time <= 0.0
-	if alive then
-		return
-	end
-
-	if not _hud.fade.active and time <= 1.0 then
-		_hud.fade.active = true
-		_hud.fade.t = 0.0
-		_hud.fade.fadeIn = 0.5
-		_hud.fade.hold = 1.0
-		_hud.fade.fadeOut = 0.5
-	end
-
-	hudDrawInformationMessage("Respawn in...", math.min(time - 0.5,0.25)/0.25)
-	hudDrawCountDown(time)
-end
-
---- @summary Draw directional damage indicators for the local player.
---- @param dt number Delta time in seconds
---- @return nil
-function hudDrawDamageIndicators(dt)
-	local pt = GetPlayerTransform()
-	local forward = VecNormalize(QuatRotateVec(pt.rot, Vec(0, 0, -1)))
-	local right = VecNormalize(QuatRotateVec(pt.rot, Vec(1, 0, 0)))
-
-	for i = #_hud.damageIndicators, 1, -1 do
-		local indicator = _hud.damageIndicators[i]
-		indicator.alpha = indicator.alpha - dt
-		if indicator.alpha <= 0.0 then
-			table.remove(_hud.damageIndicators, i)
-		else
-			local damagePos = indicator.position
-
-			local dir = VecNormalize(VecSub(damagePos, pt.pos))
-
-			local x = (0.5 + 0.5 * VecDot(dir, right)) * UiWidth()
-			local y = (0.5 - 0.5 * VecDot(dir, forward)) * UiHeight()
-
-			local padding = 75
-
-			x = clamp(x, padding, UiWidth() - padding)
-			y = clamp(y, padding, UiHeight() - padding)
-
-			UiPush()
-			UiTranslate(x, y)
-
-			local angle = math.acos(VecDot(dir, forward)) * 180.0 / 3.1415
-			if VecDot(dir, right) > 0 then angle = -angle end
-			UiRotate(angle)
-			UiColorFilter(0.6, 0.0, 0.0, 0.5 * indicator.alpha)
-			UiAlign("center middle")
-			UiImage("gfx/damage-indicator.png")
-			UiPop()
-		end
-	end
-
-end
-
---- @summary Draw the current player list.
---- @return nil
-function hudDrawPlayerList()
-
-	UiPush()
-
-	local _, maxPlayers = NetSessionGetPlayersCountRange()
-	local players = GetAllPlayers()
-
-	local headerHeight = 36
-	local headerRoundingRadius = 4
-
-	local rowHeight = 32
-	local rowGap = 2
-
-	local contentOutlineThickness = 4
-
-	local contentGap = 4
-	local contentWidth = 276
-	local contentHeight = headerHeight + contentGap + maxPlayers * rowHeight + (maxPlayers - 1) * rowGap
-
-	local boardPadding = 20
-	local boardWidth = contentWidth + contentOutlineThickness * 4 + boardPadding * 2
-	local boardHeight = contentHeight + contentOutlineThickness * 4 + boardPadding * 2
-
-	local boardWidth2 = boardWidth/2
-	local boardHeight2 = boardHeight/2
-
-	UiTranslate(UiCenter()-boardWidth2, UiMiddle()-boardHeight2)
-
-	uiDrawPanel(boardWidth, boardHeight, 16)
-
-	UiTranslate(boardPadding, boardPadding)
-
-	UiColor(0.52, 0.52, 0.52)
-	UiRoundedRectOutline(boardWidth-boardPadding*2, boardHeight-boardPadding*2, 12, 4)
-	UiTranslate(contentOutlineThickness*2, contentOutlineThickness*2)
-
-	UiRoundedRect(contentWidth, headerHeight, headerRoundingRadius)
-
-	UiPush()
-	UiTranslate(contentWidth/2, headerHeight/2)
-	UiAlign("center middle")
-	UiColor(COLOR_WHITE)
-	UiFont(FONT_BOLD, FONT_SIZE_30)
-	UiText("Players")
-	UiPop()
-
-	UiTranslate(0, headerHeight + contentGap)
-
-	UiAlign("left top")
-	for i = 1, maxPlayers do
-
-		local player = nil
-		if i <= #players then
-			player = players[i]
-		end
-
-		if player ~= nil and IsPlayerLocal(player) then
-			UiColor(1,1,1,0.2)
-		else
-			UiColor(1,1,1,0.1)
-		end
-
-		UiRoundedRect(contentWidth, rowHeight, 4)
-
-		if player then
-			uiDrawPlayerRow(player, rowHeight, contentWidth)
-		end
-
-		UiTranslate(0, rowHeight+rowGap)
-	end
-
-	UiPop()
-end
-
---- @summary Draw a game mode help text box.
---- @param header string|nil Header text
---- @param text string Body text
---- @param headerColor table|nil RGBA color for the header
---- @return nil
-function hudDrawGameModeHelpText(header, text, headerColor)
-	local hasHeader = header ~= nil and header ~= ""
-
-	UiPush()
-		local padding = 20
-		local width = 300
-		local textOffset = 0
-		local textMaxWidth = width - 2 * padding
-
-		UiWordWrap(textMaxWidth)
-
-		if hasHeader then
-			UiFont("bold.ttf", 26 * 1.23)
-			local w, h = UiGetTextSize(header)
-			textOffset = h
-		end
-
-		UiFont("regular.ttf", 25 * 1.23)
-		local w, h = UiGetTextSize(text)
-		local height = h + padding * 2 + textOffset + (hasHeader and padding or 0)
-
-		UiTranslate(UiWidth() - (width + 40), UiMiddle() - height * 0.5)
-		uiDrawPanel(width, height, 8)
-
-		UiTranslate(padding, padding)
-		UiAlign("top left")
-
-		if hasHeader then
-			UiFont("bold.ttf", 26 * 1.23)
-			local w, h = UiGetTextSize(header)
-			textOffset = h + 20
-
-			if headerColor then
-				UiColor(headerColor[1], headerColor[2], headerColor[3])
-			else
-				UiColor(COLOR_YELLOW)
-			end
-
-			UiText(header)
-			UiTranslate(0, textOffset)
-		end
-
-		UiFont("regular.ttf", 25 * 1.23)
-		UiColor(COLOR_WHITE)
-		UiText(text)
-	UiPop()
-end
-
---- @summary Draw a full-screen fade effect based on queued events.
---- @param dt number Delta time in seconds
---- @return nil
-function hudDrawFade(dt)
-
-	local count = GetEventCount("hudFade")
-	for i=1,count do
-		local fadeIn, hold, fadeOut = GetEvent("hudFade", i)
-		_hud.fade.active = true
-		_hud.fade.t = 0.0
-		_hud.fade.fadeIn = fadeIn or 0.5
-		_hud.fade.hold = hold or 2.0
-		_hud.fade.fadeOut = fadeOut or 0.5
-	end
-
-	if _hud.fade.active then
-
-		_hud.fade.t = _hud.fade.t + dt
-
-		_hud.fade.alpha = 0
-
-		if _hud.fade.t < _hud.fade.fadeIn then
-			local k = _hud.fade.t / _hud.fade.fadeIn
-			_hud.fade.alpha = smoothstep(0.0, 1.0, k)
-
-		elseif _hud.fade.t < _hud.fade.fadeIn + _hud.fade.hold then
-			_hud.fade.alpha = 1
-			SetBool("hud.disable", true)
-
-		elseif _hud.fade.t < _hud.fade.fadeIn + _hud.fade.hold + _hud.fade.fadeOut then
-			local k = (_hud.fade.t - _hud.fade.fadeIn - _hud.fade.hold) / _hud.fade.fadeOut
-			_hud.fade.alpha = 1 - smoothstep(0.0, 1.0, k)
-
-
-		else
-			_hud.fade.active = false
-		end
-	end
-
-	if not _hud.fade.active then
-		return
-	end
-
-	UiPush()
-		UiAlign("center middle")
-		UiTranslate(UiCenter(), UiMiddle())
-		UiColor(0, 0, 0, _hud.fade.alpha)
-		UiRect(UiWidth(), UiHeight())
-	UiPop()
-end
-
-
---- @summary Register a damage indicator from an attacker.
---- @param attacker number The attacker player ID
---- @return nil
-function client._receiveDamage(attacker)
-
-	if GetBool("hud.disabled") then return end
-
-	local indicator = {}
-	indicator.position = GetPlayerTransform(attacker).pos
-	indicator.alpha = 1.0
-
-	for i=1,#_hud.damageIndicators do
-		if VecLength(VecSub(indicator.position, _hud.damageIndicators[i].position)) < 3.0 then
-			_hud.damageIndicators[i].alpha = 1.0
-			_hud.damageIndicators[i].position = indicator.position
-			return
-		end
-	end
-
-	_hud.damageIndicators[1 + #_hud.damageIndicators] = indicator
 end
 
 --- @summary Draw animated banners from the queue.

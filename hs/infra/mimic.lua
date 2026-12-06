@@ -67,6 +67,17 @@ local function toolApi()
 	return HS.infra and HS.infra.playerTools or nil
 end
 
+--- @param handle number The handle to check validity of
+--- @return boolean True if the handle is valid
+local function isHandleValid(handle)
+	local h = tonumber(handle) or 0
+	if h <= 0 then return false end
+	if type(IsHandleValid) ~= "function" then
+		return true
+	end
+	return IsHandleValid(h) == true
+end
+
 --- @param playerId number The player ID to pick from
 --- @return number The body handle under the crosshair or 0
 local function pickBodyUnderCrosshair(playerId)
@@ -75,22 +86,21 @@ local function pickBodyUnderCrosshair(playerId)
 	end
 
 	playerId = tonumber(playerId) or 0
-	if playerId <= 0 then
+	if playerId <= 0 or not isPlayerValid(playerId) then
 		return 0
 	end
-	local ok, body = pcall(GetPlayerPickBody, playerId)
-	body = ok and (tonumber(body) or 0) or 0
+	local body = tonumber(GetPlayerPickBody(playerId)) or 0
 	return body > 0 and body or 0
 end
 
 --- @param bodyId number The body handle
 --- @return table Array of shape handles
 local function safeGetBodyShapes(bodyId)
-	if type(GetBodyShapes) ~= "function" then
+	if type(GetBodyShapes) ~= "function" or not isHandleValid(bodyId) then
 		return {}
 	end
-	local ok, shapes = pcall(GetBodyShapes, bodyId)
-	if not ok or type(shapes) ~= "table" then
+	local shapes = GetBodyShapes(bodyId)
+	if type(shapes) ~= "table" then
 		return {}
 	end
 	return shapes
@@ -99,11 +109,11 @@ end
 --- @param bodyId number The body handle
 --- @return number The maximum axis-aligned extent of the body bounds
 local function safeGetBodyBoundsExtent(bodyId)
-	if type(GetBodyBounds) ~= "function" then
+	if type(GetBodyBounds) ~= "function" or not isHandleValid(bodyId) then
 		return 0
 	end
-	local ok, mn, mx = pcall(GetBodyBounds, bodyId)
-	if not ok or type(mn) ~= "table" or type(mx) ~= "table" then
+	local mn, mx = GetBodyBounds(bodyId)
+	if type(mn) ~= "table" or type(mx) ~= "table" then
 		return 0
 	end
 	local ex = math.abs((tonumber(mx[1]) or 0) - (tonumber(mn[1]) or 0))
@@ -115,11 +125,10 @@ end
 --- @param handle number The entity handle to check
 --- @return boolean True if the handle has the hs_mimic_block tag
 local function hasBlockTag(handle)
-	if type(HasTag) ~= "function" then
+	if type(HasTag) ~= "function" or not isHandleValid(handle) then
 		return false
 	end
-	local ok, blocked = pcall(HasTag, handle, "hs_mimic_block")
-	return ok and blocked == true
+	return HasTag(handle, "hs_mimic_block") == true
 end
 
 --- @param state table The current game state
@@ -146,49 +155,44 @@ local function parseBodyValidation(state, playerId, bodyId)
 		return false, data
 	end
 
-	if type(IsHandleValid) == "function" then
-		local ok, valid = pcall(IsHandleValid, body)
-		if not ok or valid ~= true then
-			data.reason = "invalid_handle"
-			return false, data
-		end
+	if not isHandleValid(body) then
+		data.reason = "invalid_handle"
+		return false, data
 	end
 
 	if type(GetWorldBody) == "function" then
-		local ok, worldBody = pcall(GetWorldBody)
-		if ok and (tonumber(worldBody) or 0) == body then
+		local worldBody = GetWorldBody()
+		if (tonumber(worldBody) or 0) == body then
 			data.reason = "world_body"
 			return false, data
 		end
 	end
 
 	if type(IsBodyBroken) == "function" then
-		local ok, broken = pcall(IsBodyBroken, body)
-		if ok and broken == true then
+		if IsBodyBroken(body) == true then
 			data.reason = "broken_body"
 			return false, data
 		end
 	end
 
 	if type(IsBodyDynamic) == "function" then
-		local ok, dyn = pcall(IsBodyDynamic, body)
-		if ok and dyn ~= true then
+		if IsBodyDynamic(body) ~= true then
 			data.reason = "not_dynamic"
 			return false, data
 		end
 	end
 
 	if type(GetBodyPlayer) == "function" then
-		local ok, owner = pcall(GetBodyPlayer, body)
-		if ok and (tonumber(owner) or 0) > 0 then
+		local owner = GetBodyPlayer(body)
+		if (tonumber(owner) or 0) > 0 then
 			data.reason = "player_body"
 			return false, data
 		end
 	end
 
 	if type(GetBodyVehicle) == "function" then
-		local ok, veh = pcall(GetBodyVehicle, body)
-		if ok and (tonumber(veh) or 0) > 0 then
+		local veh = GetBodyVehicle(body)
+		if (tonumber(veh) or 0) > 0 then
 			data.reason = "vehicle_body"
 			return false, data
 		end
@@ -205,12 +209,9 @@ local function parseBodyValidation(state, playerId, bodyId)
 	for i = 1, #shapesRaw do
 		local sid = tonumber(shapesRaw[i]) or 0
 		if sid > 0 then
-			if type(IsHandleValid) == "function" then
-				local ok, valid = pcall(IsHandleValid, sid)
-				if not ok or valid ~= true then
-					data.reason = "invalid_shape"
-					return false, data
-				end
+			if not isHandleValid(sid) then
+				data.reason = "invalid_shape"
+				return false, data
 			end
 			if hasBlockTag(sid) then
 				data.reason = "tag_blocked"
@@ -218,16 +219,13 @@ local function parseBodyValidation(state, playerId, bodyId)
 			end
 			local isBroken = false
 			if type(IsShapeBroken) == "function" then
-				local okBroken, broken = pcall(IsShapeBroken, sid)
-				isBroken = okBroken and broken == true
+				isBroken = IsShapeBroken(sid) == true
 			end
 			if not isBroken then
 				shapes[#shapes + 1] = sid
 				if type(GetShapeVoxelCount) == "function" then
-					local okV, n = pcall(GetShapeVoxelCount, sid)
-					if okV then
-						voxels = voxels + math.max(0, math.floor(tonumber(n) or 0))
-					end
+					local n = GetShapeVoxelCount(sid)
+					voxels = voxels + math.max(0, math.floor(tonumber(n) or 0))
 				end
 			end
 		end
@@ -249,8 +247,7 @@ local function parseBodyValidation(state, playerId, bodyId)
 	end
 
 	if type(GetBodyMass) == "function" then
-		local okM, mass = pcall(GetBodyMass, body)
-		data.mass = okM and (tonumber(mass) or 0) or 0
+		data.mass = tonumber(GetBodyMass(body)) or 0
 		if data.mass > cfg.maxMass then
 			data.reason = "too_heavy"
 			return false, data
@@ -265,6 +262,26 @@ local function parseBodyValidation(state, playerId, bodyId)
 
 	data.shapes = shapes
 	return true, data
+end
+
+--- @summary Check whether a body handle is currently possessed by another player.
+--- @param bodyId number The body handle to check
+--- @param excludePlayerId number|nil Optional player ID to exclude from the check
+--- @return boolean True if another active mimic uses the body
+function M.isBodyInUse(bodyId, excludePlayerId)
+	local body = tonumber(bodyId) or 0
+	if body <= 0 then
+		return false
+	end
+	local exclude = tonumber(excludePlayerId) or 0
+	for otherPid, active in pairs(M._active) do
+		local opid = tonumber(otherPid) or 0
+		local activeBody = tonumber(active and active.bodyId) or tonumber(active and active.proxyBody) or 0
+		if opid > 0 and opid ~= exclude and activeBody == body then
+			return true
+		end
+	end
+	return false
 end
 
 --- @summary Validate whether a body is eligible for mimic possession.
@@ -331,44 +348,24 @@ function M.selectForCommand(state, playerId)
 	}
 end
 
---- @param handle number The handle to check validity of
---- @return boolean True if the handle is valid
-local function isHandleValid(handle)
-	local h = tonumber(handle) or 0
-	if h <= 0 then return false end
-	if type(IsHandleValid) ~= "function" then
-		return true
-	end
-	local ok, valid = pcall(IsHandleValid, h)
-	return ok and valid == true
-end
-
 --- @param bodyId number The body handle
 --- @param fallback boolean The fallback value if API unavailable
 --- @return boolean True if the body is dynamic
 local function safeBodyDynamic(bodyId, fallback)
-	if type(IsBodyDynamic) ~= "function" then
+	if type(IsBodyDynamic) ~= "function" or not isHandleValid(bodyId) then
 		return fallback == true
 	end
-	local ok, dyn = pcall(IsBodyDynamic, tonumber(bodyId) or 0)
-	if not ok then
-		return fallback == true
-	end
-	return dyn == true
+	return IsBodyDynamic(tonumber(bodyId) or 0) == true
 end
 
 --- @param bodyId number The body handle
 --- @param fallback boolean The fallback value if API unavailable
 --- @return boolean True if the body is active
 local function safeBodyActive(bodyId, fallback)
-	if type(IsBodyActive) ~= "function" then
+	if type(IsBodyActive) ~= "function" or not isHandleValid(bodyId) then
 		return fallback == true
 	end
-	local ok, active = pcall(IsBodyActive, tonumber(bodyId) or 0)
-	if not ok then
-		return fallback == true
-	end
-	return active == true
+	return IsBodyActive(tonumber(bodyId) or 0) == true
 end
 
 --- @param bodyId number The body handle
@@ -376,9 +373,9 @@ end
 --- @return table The body transform or fallback
 local function getBodyTransformSafe(bodyId, fallbackTr)
 	bodyId = tonumber(bodyId) or 0
-	if bodyId > 0 and type(GetBodyTransform) == "function" then
-		local ok, tr = pcall(GetBodyTransform, bodyId)
-		if ok and type(tr) == "table" then
+	if bodyId > 0 and isHandleValid(bodyId) and type(GetBodyTransform) == "function" then
+		local tr = GetBodyTransform(bodyId)
+		if type(tr) == "table" then
 			return tr
 		end
 	end
@@ -454,10 +451,7 @@ end
 local function vecDist(a, b)
 	local sp = HS.infra and HS.infra.spatial or nil
 	if sp and type(sp.vecDist) == "function" then
-		local ok, d = pcall(sp.vecDist, a, b)
-		if ok then
-			return tonumber(d) or 0
-		end
+		return tonumber(sp.vecDist(a, b)) or 0
 	end
 	if type(a) ~= "table" or type(b) ~= "table" then
 		return 0
@@ -478,11 +472,9 @@ local function captureShapeFilters(shapeIds)
 		if sid > 0 and isHandleValid(sid) then
 			local layer, mask = 1, 255
 			if type(GetShapeCollisionFilter) == "function" then
-				local ok, l, m = pcall(GetShapeCollisionFilter, sid)
-				if ok then
-					layer = math.floor(tonumber(l) or 1)
-					mask = math.floor(tonumber(m) or 255)
-				end
+				local l, m = GetShapeCollisionFilter(sid)
+				layer = math.floor(tonumber(l) or 1)
+				mask = math.floor(tonumber(m) or 255)
 			end
 			out[sid] = { layer = layer, mask = mask }
 		end
@@ -499,10 +491,7 @@ local function applyNoCollisions(shapeFilters)
 	for sid in pairs(type(shapeFilters) == "table" and shapeFilters or {}) do
 		local shapeId = tonumber(sid) or 0
 		if shapeId > 0 and isHandleValid(shapeId) then
-			local ok = pcall(SetShapeCollisionFilter, shapeId, 0, 0)
-			if not ok then
-				pcall(SetShapeCollisionFilter, shapeId, 1, 0)
-			end
+			SetShapeCollisionFilter(shapeId, 0, 0)
 		end
 	end
 end
@@ -518,7 +507,7 @@ local function restoreCollisions(shapeFilters)
 		if shapeId > 0 and isHandleValid(shapeId) then
 			local layer = math.floor(tonumber(f and f.layer) or 1)
 			local mask = math.floor(tonumber(f and f.mask) or 255)
-			pcall(SetShapeCollisionFilter, shapeId, layer, mask)
+			SetShapeCollisionFilter(shapeId, layer, mask)
 		end
 	end
 end
@@ -566,11 +555,20 @@ local function isMimicActiveInState(state, playerId, atNow)
 		return false
 	end
 	local p = state and state.players and state.players[playerId] or nil
-	if not p then return false end
-	if p.team ~= HS.const.TEAM_HIDERS or p.out == true then
+	if not p or p.out == true then return false end
+	if p.team ~= HS.const.TEAM_HIDERS and p.team ~= HS.const.TEAM_SEEKERS then
 		return false
 	end
-	local ab = p.abilities and p.abilities[mimicId()] or nil
+	if phase == HS.const.PHASE_HIDING and p.team == HS.const.TEAM_SEEKERS then
+		return false
+	end
+	local id = mimicId()
+	local def = HS.abilities and HS.abilities.def and HS.abilities.def(id) or { id = id, team = HS.const.TEAM_HIDERS }
+	local ac = HS.abilities_config
+	if ac and ac.isAllowedForPlayer and not ac.isAllowedForPlayer(state and state.settings, def, p.team) then
+		return false
+	end
+	local ab = p.abilities and p.abilities[id] or nil
 	local untilAt = tonumber(ab and ab.armedUntil) or 0
 	return untilAt > (tonumber(atNow) or 0)
 end
@@ -618,21 +616,21 @@ local function tickProxy(rec, pid)
 		ReleasePlayerGrab(pid)
 	end
 
-	if body > 0 then
+	if body > 0 and isHandleValid(body) then
 		if type(SetBodyTransform) == "function" then
-			pcall(SetBodyTransform, body, Transform(anchorPos, bodyRot))
+			SetBodyTransform(body, Transform(anchorPos, bodyRot))
 		end
 		if type(SetBodyDynamic) == "function" then
-			pcall(SetBodyDynamic, body, false)
+			SetBodyDynamic(body, false)
 		end
 		if type(SetBodyActive) == "function" then
-			pcall(SetBodyActive, body, false)
+			SetBodyActive(body, false)
 		end
 		if type(SetBodyVelocity) == "function" then
-			pcall(SetBodyVelocity, body, Vec(0, 0, 0))
+			SetBodyVelocity(body, Vec(0, 0, 0))
 		end
 		if type(SetBodyAngularVelocity) == "function" then
-			pcall(SetBodyAngularVelocity, body, Vec(0, 0, 0))
+			SetBodyAngularVelocity(body, Vec(0, 0, 0))
 		end
 	end
 
@@ -685,22 +683,23 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 	if type(rec) ~= "table" then return end
 
 	local body = tonumber(rec.bodyId) or tonumber(rec.proxyBody) or 0
-	if body > 0 then
+	if body > 0 and isHandleValid(body) then
 		restoreCollisions(rec.shapeFilters)
 		if type(SetBodyDynamic) == "function" then
-			pcall(SetBodyDynamic, body, rec.wasDynamic == true)
+			SetBodyDynamic(body, rec.wasDynamic == true)
 		end
 		if type(SetBodyActive) == "function" then
-			pcall(SetBodyActive, body, rec.wasActive == true)
+			SetBodyActive(body, rec.wasActive == true)
 		end
 	end
 
-	if type(SetPlayerParam) == "function" then
+	local validPlayer = isPlayerValid(pid)
+	if validPlayer and type(SetPlayerParam) == "function" then
 		SetPlayerParam("disableinteract", false, pid)
 	end
 
-	local shouldRespawnNearProp = (why ~= "restart" and why ~= "reset" and why ~= "to_spectator" and why ~= "non_hider_team")
-	if shouldRespawnNearProp and isPlayerValid(pid) then
+	local skipRestore = (why == "restart" or why == "reset" or why == "to_spectator" or why == "non_hider_team" or why == "team_change" or why == "player_invalid")
+	if not skipRestore and validPlayer then
 		local exitPos = (type(rec.exitSeedPos) == "table" and rec.exitSeedPos)
 			or (type(rec.anchorPos) == "table" and rec.anchorPos)
 			or nil
@@ -710,6 +709,15 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 			or Quat()
 		if type(exitPos) == "table" then
 			local exitTr = Transform(exitPos, exitRot)
+			local sp = HS.infra and HS.infra.spatial or nil
+			if sp and body > 0 and isHandleValid(body) and type(sp.findSafeExitTransformAroundBody) == "function" then
+				local clear = (not sp.isPointInWater(exitPos))
+					and sp.hasHeadClearance(exitPos)
+					and sp.hasFootroom(exitPos)
+				if not clear then
+					exitTr = sp.findSafeExitTransformAroundBody(body, exitTr, { preferredPos = exitPos })
+				end
+			end
 			local moved = setPlayerTransformSafe(pid, exitTr)
 			if not moved and type(RespawnPlayerAtTransform) == "function" then
 				local hp = getPlayerHealthSafe(pid, 1.0)
@@ -725,9 +733,19 @@ function M.stop(stateOrPlayerId, playerIdOrReason, reason)
 		end
 	end
 
-	local shouldRestoreTool = (why ~= "restart" and why ~= "reset" and why ~= "to_spectator" and why ~= "non_hider_team")
-	if shouldRestoreTool and toolAllowedBySettings(state, pid, rec.prevTool) then
+	if not skipRestore and validPlayer and toolAllowedBySettings(state, pid, rec.prevTool) then
 		safeSetPlayerTool(pid, rec.prevTool)
+	end
+
+	if not skipRestore and validPlayer
+		and HS.domain and HS.domain.events and HS.domain.events.clientAbilityVfx
+		and HS.infra and HS.infra.events and HS.infra.events.emit
+	then
+		local vfxPos = (type(rec.anchorPos) == "table" and rec.anchorPos) or Vec(0, 0, 0)
+		local ev = HS.domain.events.clientAbilityVfx(mimicId(), pid, vfxPos, Vec(0, -1, 0), vfxPos, 0)
+		if ev then
+			HS.infra.events.emit(0, ev.type, ev.payload)
+		end
 	end
 
 	M._active[pid] = nil
@@ -755,12 +773,8 @@ function M.start(state, playerId, bodyId)
 		return false, tostring(validation and validation.reason or "invalid")
 	end
 
-	for otherPid, active in pairs(M._active) do
-		local opid = tonumber(otherPid) or 0
-		local activeBody = tonumber(active and active.bodyId) or tonumber(active and active.proxyBody) or 0
-		if opid > 0 and opid ~= pid and activeBody == tonumber(validation.bodyId) then
-			return false, "target_in_use"
-		end
+	if M.isBodyInUse(validation.bodyId, pid) then
+		return false, "target_in_use"
 	end
 
 	M.stop(state, pid, "restart")
@@ -799,19 +813,19 @@ function M.start(state, playerId, bodyId)
 	local shapeFilters = captureShapeFilters(validation.shapes)
 	applyNoCollisions(shapeFilters)
 	if type(SetBodyDynamic) == "function" then
-		pcall(SetBodyDynamic, possessedBody, false)
+		SetBodyDynamic(possessedBody, false)
 	end
 	if type(SetBodyActive) == "function" then
-		pcall(SetBodyActive, possessedBody, false)
+		SetBodyActive(possessedBody, false)
 	end
 	if type(SetBodyVelocity) == "function" then
-		pcall(SetBodyVelocity, possessedBody, Vec(0, 0, 0))
+		SetBodyVelocity(possessedBody, Vec(0, 0, 0))
 	end
 	if type(SetBodyAngularVelocity) == "function" then
-		pcall(SetBodyAngularVelocity, possessedBody, Vec(0, 0, 0))
+		SetBodyAngularVelocity(possessedBody, Vec(0, 0, 0))
 	end
 	if type(SetBodyTransform) == "function" then
-		pcall(SetBodyTransform, possessedBody, Transform(anchorPos, anchorRot))
+		SetBodyTransform(possessedBody, Transform(anchorPos, anchorRot))
 	end
 
 	local hp = getPlayerHealthSafe(pid, 1.0)
@@ -890,13 +904,11 @@ function M.sync(state, frameNow)
 			local p = tonumber(pid) or 0
 			if p <= 0 then
 				M._active[pid] = nil
+			elseif not isPlayerValid(p) then
+				M.stop(state, p, "player_invalid")
 			else
 				local proxyBody = tonumber(rec.bodyId) or tonumber(rec.proxyBody) or 0
-				local proxyValid = proxyBody > 0
-				if proxyValid and type(IsHandleValid) == "function" then
-					local ok, v = pcall(IsHandleValid, proxyBody)
-					proxyValid = ok and v == true
-				end
+				local proxyValid = isHandleValid(proxyBody)
 				if not proxyValid then
 					M.stop(state, p, "proxy_missing")
 				elseif not isMimicActiveInState(state, p, nowT) then

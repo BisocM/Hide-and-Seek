@@ -8,6 +8,10 @@ A.ids = A.ids or {
 	dash = "dash",
 	superjump = "superjump",
 	mimicProp = "mimic_prop",
+	invisibility = "invisibility",
+	smokeBomb = "smoke_bomb",
+	radar = "radar",
+	footprintTrail = "footprint_trail",
 }
 
 A._defs = A._defs or {}
@@ -107,4 +111,6 @@ end
 #include "abilities/super_jump.lua"
 #include "abilities/mimic_prop.lua"
 #include "abilities/invisibility.lua"
+#include "abilities/smoke_bomb.lua"
 #include "abilities/radar.lua"
+#include "abilities/footprint_trail.lua"

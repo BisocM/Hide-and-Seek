@@ -32,7 +32,8 @@ end
 function N.dispatch(name, ...)
 	local fn = N.handlers and N.handlers[tostring(name or "")]
 	if type(fn) ~= "function" then return false end
-	return pcall(fn, ...)
+	fn(...)
+	return true
 end
 
 --- @param msg string The warning message
@@ -52,11 +53,7 @@ local function callClientFn(name, ...)
 	if type(fn) ~= "function" then
 		return false
 	end
-	local ok, err = pcall(fn, ...)
-	if not ok then
-		logWarn("Client event handler failed", { fn = name, err = tostring(err) })
-		return false
-	end
+	fn(...)
 	return true
 end
 
@@ -100,6 +97,10 @@ local function registerDefaultEventHandlers()
 
 	N.register(types.TIME_SYNC, function(payload)
 		return callClientFn("hs_timeSync", payload.seq, payload.serverNow, payload.clientSentAt)
+	end)
+
+	N.register(types.FOOTPRINT_SCAN, function(payload)
+		return callClientFn("hs_footprintScan", payload.points, payload.duration, payload.maxAge)
 	end)
 end
 

@@ -19,6 +19,76 @@ local function roleLabel(teamId)
 end
 
 local _topHud = { endSoundStarted = false }
+local _crosshairImgCache = {}
+
+--- @param primary string Primary image path (e.g. "ui/hud/crosshair-hand.png")
+--- @param fallback string Fallback image path (e.g. "hud/crosshair-hand.png")
+--- @return string Resolved image path
+local function resolveBuiltinHudImage(primary, fallback)
+	local cached = _crosshairImgCache[primary]
+	if cached ~= nil then return cached end
+	local chosen = primary
+	if type(UiHasImage) == "function" then
+		if UiHasImage(primary) then
+			chosen = primary
+		elseif UiHasImage(fallback) then
+			chosen = fallback
+		end
+	end
+	_crosshairImgCache[primary] = chosen
+	return chosen
+end
+
+--- @param vm table Match view model
+--- @return nil
+local function drawSuperstrengthCrosshair(vm)
+	if type(vm) ~= "table" or not vm.ready then return end
+	if vm.phase ~= HS.const.PHASE_SEEKING then return end
+	if not (vm.settings and vm.settings.seekerSuperstrength == true) then return end
+	local me = vm.me
+	if type(me) ~= "table" or me.out == true or me.team ~= HS.const.TEAM_SEEKERS then return end
+	if type(GetBool) == "function" and (GetBool("game.map.enabled") or GetBool("game.player.grabbing")) then
+		return
+	end
+	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.isOpen and HS.cli.admin_menu.isOpen() then
+		return
+	end
+	if HS.cli and HS.cli.scoreboard and HS.cli.scoreboard.isVisible and HS.cli.scoreboard.isVisible(vm) then
+		return
+	end
+
+	local localId = tonumber(me.id) or 0
+	if localId <= 0 then return end
+
+	local holdMap = type(vm.uiHints) == "table" and type(vm.uiHints.superstrengthHoldOf) == "table"
+		and vm.uiHints.superstrengthHoldOf or nil
+	local holdingHeavy = holdMap ~= nil and holdMap[localId] == true
+
+	if holdingHeavy then
+		if type(SetBool) == "function" then
+			SetBool("hud.aimdot", false)
+		end
+		UiPush()
+		UiAlign("center middle")
+		UiTranslate(UiCenter() - 3, UiMiddle() - 6)
+		UiColor(1, 1, 1, 0.75)
+		UiImage(resolveBuiltinHudImage("ui/hud/crosshair-hand.png", "hud/crosshair-hand.png"))
+		UiPop()
+		return
+	end
+
+	local nativePicking = type(GetBool) == "function" and GetBool("game.player.picking") == true
+	if not nativePicking and HS.infra and HS.infra.superstrength and HS.infra.superstrength.canPickHeavyTarget
+		and HS.infra.superstrength.canPickHeavyTarget(localId)
+	then
+		UiPush()
+		UiAlign("center middle")
+		UiTranslate(UiCenter(), UiMiddle())
+		UiColor(1, 1, 1, 0.90)
+		UiImage(resolveBuiltinHudImage("ui/hud/crosshair-ring.png", "hud/crosshair-ring.png"))
+		UiPop()
+	end
+end
 
 --- @param sec number Time in seconds
 --- @return string Formatted MM:SS time string
@@ -177,16 +247,18 @@ end
 
 local _markerPosOffset = Vec(0, 1.0, 0)
 local _markerLabelOffset = Vec(0, 1.2, 0)
-local _tagAimOffset = Vec(0, 1.2, 0)
+local _tagAimOffset = Vec(0, 1.1, 0)
+local _tagAimOffsets = { Vec(0, 1.1, 0), Vec(0, 0.75, 0) }
 
 --- @param playerId number The local player ID for the pick query
 --- @return number The player ID under the crosshair, or 0 if none
 local function pickPlayerUnderCrosshair(playerId)
 	local pid = tonumber(playerId) or 0
+	if pid <= 0 or not IsPlayerValid(pid) then
+		return 0
+	end
 
 	local body = GetPlayerPickBody(pid)
-	if body == 0 then body = GetPlayerPickBody(0) end
-	if body == 0 then body = GetPlayerPickBody() end
 	if body ~= 0 then
 		local target = GetBodyPlayer(body)
 		if type(target) == "number" and target > 0 then
@@ -195,8 +267,6 @@ local function pickPlayerUnderCrosshair(playerId)
 	end
 
 	local shape = GetPlayerPickShape(pid)
-	if shape == 0 then shape = GetPlayerPickShape(0) end
-	if shape == 0 then shape = GetPlayerPickShape() end
 	if shape ~= 0 then
 		local b = GetShapeBody(shape)
 		if b ~= 0 then
@@ -229,32 +299,45 @@ local function isEligibleHider(vm, localId, playerId)
 end
 
 --- @param camPos table The camera world position
+--- @param localId number The local seeker player ID to reject from the raycast
 --- @param targetId number The target player ID
---- @param targetPos table|nil Override target position, defaults to aimPos
+--- @param targetBasePos table|nil Target feet position to test against chest and torso offsets
 --- @return boolean True if there is line of sight to the player
-local function hasLineOfSightToPlayer(camPos, targetId, targetPos)
-	targetPos = targetPos or aimPos(targetId)
-	local to = VecSub(targetPos, camPos)
-	local dist = VecLength(to)
-	if dist <= 0.001 then return true end
+local function hasLineOfSightToPlayer(camPos, localId, targetId, targetBasePos)
+	local base = targetBasePos or GetPlayerTransform(targetId).pos
+	for i = 1, #_tagAimOffsets do
+		local tp = VecAdd(base, _tagAimOffsets[i])
+		local smokeBlocked = HS.cli and HS.cli.smoke and HS.cli.smoke.blocksSegment
+			and HS.cli.smoke.blocksSegment(camPos, tp)
+		if not smokeBlocked then
+			local to = VecSub(tp, camPos)
+			local dist = VecLength(to)
+			if dist <= 0.001 then return true end
 
-	QueryRequire("physical")
-	local dir = VecNormalize(to)
-	local hit, hitDist, _n, shape = QueryRaycast(camPos, dir, dist, 0.15, true)
-	if not hit then
-		return true
-	end
-	if shape ~= nil and shape ~= 0 then
-		local b = GetShapeBody(shape)
-		if b ~= 0 then
-			local p = GetBodyPlayer(b)
-			if type(p) == "number" and p == targetId then
+			QueryRequire("physical")
+			if type(QueryRejectPlayer) == "function" and localId > 0 then
+				QueryRejectPlayer(localId)
+			end
+			local dir = VecNormalize(to)
+			local hit, hitDist, _n, shape = QueryRaycast(camPos, dir, dist, 0.15, true)
+			if not hit then
+				return true
+			end
+			if shape ~= nil and shape ~= 0 then
+				local b = GetShapeBody(shape)
+				if b ~= 0 then
+					local p = GetBodyPlayer(b)
+					if type(p) == "number" and p == targetId then
+						return true
+					end
+				end
+			end
+			if (tonumber(hitDist) or 0) >= dist - 0.35 then
 				return true
 			end
 		end
 	end
-
-	return (tonumber(hitDist) or 0) >= dist - 0.35
+	return false
 end
 
 --- @param ctx table The draw context with cache
@@ -315,20 +398,21 @@ local function drawPickRoleHint(vm)
 	local localId = vm.me and vm.me.id or 0
 	local localTeam = vm.me and vm.me.team or 0
 	local localOut = vm.me and vm.me.out == true
-	if localOut or localTeam == 0 then return end
+	if localOut or localTeam == 0 or localId <= 0 or not IsPlayerValid(localId) then return end
 
 	local taggingEnabled = vm.settings and vm.settings.taggingEnabled == true
 	local tagCandidate = 0
 	if taggingEnabled and vm.phase == HS.const.PHASE_SEEKING and localTeam == HS.const.TEAM_SEEKERS then
 		local range = tonumber(vm.settings and vm.settings.tagRangeMeters) or 4.0
 
+		local localTr = GetPlayerTransform(localId)
 		local cam = (HS.engine and HS.engine.playerCameraTransform and HS.engine.playerCameraTransform()) or nil
-		local camPos = (type(cam) == "table" and cam.pos) or GetPlayerTransform(localId).pos
-		local aimTr = (type(cam) == "table" and cam) or GetPlayerTransform(localId)
+		local camPos = (type(cam) == "table" and cam.pos) or localTr.pos
+		local aimTr = (type(cam) == "table" and cam) or localTr
 		local fwd = TransformToParentVec(aimTr, Vec(0, 0, -1))
 		fwd = VecNormalize(fwd)
 
-		local seekerPos = GetPlayerTransform(localId).pos
+		local seekerPos = localTr.pos
 		local minDot = 0.97
 
 		--- @param pid number The target player ID
@@ -345,8 +429,7 @@ local function drawPickRoleHint(vm)
 			local ptr = GetPlayerTransform(picked)
 			if HS.util.vecDist(seekerPos, ptr.pos) <= range then
 				local dot = aimDotTo(picked)
-				local ppos = VecAdd(ptr.pos, _tagAimOffset)
-				if dot >= minDot and hasLineOfSightToPlayer(camPos, picked, ppos) then
+				if dot >= minDot and hasLineOfSightToPlayer(camPos, localId, picked, ptr.pos) then
 					tagCandidate = picked
 				end
 			end
@@ -366,7 +449,7 @@ local function drawPickRoleHint(vm)
 						if dist > 0.001 then
 							local dir = VecNormalize(to)
 							local dot = VecDot(dir, fwd)
-							if dot > bestDot and hasLineOfSightToPlayer(camPos, pid, ppos) then
+							if dot > bestDot and hasLineOfSightToPlayer(camPos, localId, pid, ptr.pos) then
 								bestDot = dot
 								best = pid
 							end
@@ -430,6 +513,14 @@ local function drawPickRoleHint(vm)
 	local targetId = pickPlayerUnderCrosshair(localId)
 	if targetId == 0 or targetId == localId then return end
 	if not IsPlayerValid(targetId) then return end
+
+	if HS.cli and HS.cli.smoke and HS.cli.smoke.blocksSegment then
+		local cam = (HS.engine and HS.engine.playerCameraTransform and HS.engine.playerCameraTransform()) or nil
+		local camPos = (type(cam) == "table" and cam.pos) or GetPlayerTransform(localId).pos
+		if HS.cli.smoke.blocksSegment(camPos, aimPos(targetId)) then
+			return
+		end
+	end
 
 	local targetTeam = vm.teamOf[targetId] or 0
 	if targetTeam ~= HS.const.TEAM_SEEKERS and targetTeam ~= HS.const.TEAM_HIDERS then return end
@@ -506,6 +597,33 @@ function HS.cli.drawInGame(_dt, ctx, vm)
 	if not spectating then
 		drawTeamMarkers(ctx, vm)
 		drawPickRoleHint(vm)
+		drawSuperstrengthCrosshair(vm)
+		if team == HS.const.TEAM_HIDERS and (phase == HS.const.PHASE_HIDING or phase == HS.const.PHASE_SEEKING) then
+			local tauntKey = string.upper(tostring((HS.input and HS.input.keys and HS.input.keys.taunt) or "T"))
+			local hintText = HS.t("hs.ui.taunt.hint", { key = tauntKey })
+			UiPush()
+			UiAlign("left bottom")
+			UiTranslate(24, UiHeight() - 28)
+			UiFont("regular.ttf", FONT_SIZE_18)
+			local tw = UiGetTextSize(hintText)
+			local pillW = math.max(118, tw + 28)
+			local pillH = 34
+			if HS.ui and HS.ui.primitives and HS.ui.primitives.glassPill then
+				HS.ui.primitives.glassPill(pillW, pillH, 10, 0.85)
+			else
+				UiColor(0, 0, 0, 0.45)
+				UiRoundedRect(pillW, pillH, 10)
+			end
+			UiPush()
+			UiAlign("center middle")
+			UiTranslate(pillW * 0.5, -pillH * 0.5)
+			UiColor(1, 1, 1, 0.88)
+			UiTextShadow(0, 0, 0, 0.65, 1.5, 0.75)
+			UiFont("regular.ttf", FONT_SIZE_18)
+			UiText(hintText)
+			UiPop()
+			UiPop()
+		end
 	end
 
 	if phase == HS.const.PHASE_HIDING and team == HS.const.TEAM_SEEKERS and not out then

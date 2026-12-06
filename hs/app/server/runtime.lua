@@ -3,6 +3,7 @@ HS.app = HS.app or {}
 HS.app.serverRuntime = HS.app.serverRuntime or {}
 
 local R = HS.app.serverRuntime
+R._pendingInitEvents = R._pendingInitEvents or {}
 
 --- @param msg string The warning message to log
 --- @param data table|nil Optional structured data for the log entry
@@ -212,6 +213,12 @@ local function normalizeIncomingEnvelope(env, state)
 			lo = HS.loadout.normalize(lo, state and state.settings and state.settings.loadout)
 		end
 		env.payload = { loadout = lo }
+	elseif env.type == T.UPDATE_ABILITIES_CONFIG then
+		local cfg = p.abilitiesConfig or p
+		if HS.abilities_config and HS.abilities_config.normalize then
+			cfg = HS.abilities_config.normalize(cfg)
+		end
+		env.payload = { abilitiesConfig = cfg }
 	elseif env.type == T.ABILITY then
 		local abilityId = tostring(p.abilityId or "")
 		local eventName = tostring(p.event or "use")
@@ -222,16 +229,44 @@ local function normalizeIncomingEnvelope(env, state)
 			mimicBodyId = math.floor(tonumber(p.mimicBodyId) or 0),
 			mimicReason = tostring(p.mimicReason or ""),
 		}
-		if abilityId == mimicId and eventName == "use" and HS.infra and HS.infra.mimic and HS.infra.mimic.selectForCommand then
+		if abilityId == mimicId and eventName == "use" and HS.infra and HS.infra.mimic then
 			local phase = tostring(state and state.phase or "")
 			local playerState = state and state.players and state.players[env.playerId] or nil
+			local mimicDef = HS.abilities and HS.abilities.def and HS.abilities.def(mimicId) or nil
+			local AC = HS.abilities_config
+			local allowedTeam = playerState and (
+				(AC and AC.isAllowedForPlayer and mimicDef and AC.isAllowedForPlayer(state.settings, mimicDef, playerState.team))
+				or playerState.team == HS.const.TEAM_HIDERS
+			) or false
+			local blockedPhase = (phase == HS.const.PHASE_HIDING and playerState and playerState.team == HS.const.TEAM_SEEKERS)
 			local canProbe = (phase == HS.const.PHASE_HIDING or phase == HS.const.PHASE_SEEKING)
-				and playerState and playerState.team == HS.const.TEAM_HIDERS and playerState.out ~= true
+				and playerState and allowedTeam and not blockedPhase and playerState.out ~= true
 			if canProbe then
-				if (tonumber(env.payload.mimicBodyId) or 0) <= 0 then
+				local requestedBody = math.floor(tonumber(env.payload.mimicBodyId) or 0)
+				if requestedBody > 0 and HS.infra.mimic.validateBody then
+					if HS.infra.mimic.isBodyInUse and HS.infra.mimic.isBodyInUse(requestedBody, env.playerId) then
+						env.payload.mimicBodyId = 0
+						env.payload.mimicReason = "target_in_use"
+					else
+						local ok, data = HS.infra.mimic.validateBody(state, env.playerId, requestedBody)
+						if ok then
+							env.payload.mimicBodyId = tonumber(data and data.bodyId) or requestedBody
+							env.payload.mimicReason = ""
+						else
+							env.payload.mimicBodyId = 0
+							env.payload.mimicReason = tostring(data and data.reason or "invalid")
+						end
+					end
+				elseif HS.infra.mimic.selectForCommand then
 					local sel = HS.infra.mimic.selectForCommand(state, env.playerId)
-					env.payload.mimicBodyId = tonumber(sel and sel.bodyId) or 0
-					env.payload.mimicReason = tostring(sel and sel.reason or "")
+					local selBody = tonumber(sel and sel.bodyId) or 0
+					if selBody > 0 and HS.infra.mimic.isBodyInUse and HS.infra.mimic.isBodyInUse(selBody, env.playerId) then
+						env.payload.mimicBodyId = 0
+						env.payload.mimicReason = "target_in_use"
+					else
+						env.payload.mimicBodyId = selBody
+						env.payload.mimicReason = tostring(sel and sel.reason or "")
+					end
 				end
 			else
 				env.payload.mimicBodyId = 0
@@ -254,6 +289,8 @@ local function normalizeIncomingEnvelope(env, state)
 			targetId = HS.infra.targeting.findTagTarget(state, env.playerId, range)
 		end
 		env.payload = { targetId = tonumber(targetId) or 0 }
+	elseif env.type == T.APPLY_PRESET then
+		env.payload = { presetId = tostring(p.presetId or "") }
 	end
 
 	return env
@@ -326,6 +363,11 @@ local function processCommands(state, frameNow, abilityDefs, names)
 	local hostOnly = {
 		[(T and T.START_MATCH) or "start_match"] = true,
 		[(T and T.UPDATE_LOADOUT) or "update_loadout"] = true,
+		[(T and T.UPDATE_ABILITIES_CONFIG) or "update_abilities_config"] = true,
+		[(T and T.APPLY_PRESET) or "apply_preset"] = true,
+	}
+	local internalOnly = {
+		[(T and T.ROSTER_SYNC) or "__roster_sync"] = true,
 	}
 
 	for i = 1, #envelopes do
@@ -337,6 +379,8 @@ local function processCommands(state, frameNow, abilityDefs, names)
 		end
 		if not env then
 			logWarn("Dropped invalid command", { reason = tostring(err) })
+		elseif internalOnly[env.type] then
+			logWarn("Dropped internal-only command from client", { type = tostring(env.type), playerId = env.playerId })
 		else
 			if not HS.app.commandDedupe.seen(env.playerId, env.nonce) then
 				HS.app.commandDedupe.mark(env.playerId, env.nonce)
@@ -350,6 +394,12 @@ local function processCommands(state, frameNow, abilityDefs, names)
 						playerNames = names,
 					})
 					state = nextState
+					if env.type == ((T and T.APPLY_PRESET) or "apply_preset")
+						and HS.settings and HS.settings.writeSavegameSettings
+						and type(state.settings) == "table"
+					then
+						HS.settings.writeSavegameSettings(HS.persist, state.settings)
+					end
 					appendAll(allEvents, events)
 				end
 			end
@@ -387,6 +437,9 @@ function R.init()
 	-- Load the host's saved settings from the registry so that team balance
 	-- and other rules are correct during team selection (before Start).
 	-- The host IS the server, so the registry has the right values.
+	if HS.settings and HS.settings.ensureSavegameDefaults then
+		HS.settings.ensureSavegameDefaults(HS.persist)
+	end
 	local defaults
 	if HS.settings and HS.settings.readHostStartPayload then
 		defaults = HS.settings.readHostStartPayload(HS.persist)
@@ -410,15 +463,51 @@ function R.init()
 	logInfo("Runtime initialized", mergeFields(roundFields(st), { now = frameNow }))
 	HS.app.store.initServer(st)
 
-	handleEvents(st, nil, rosterEvents, frameNow)
+	-- Teardown forbids ClientCall() inside server.init(); handle server events now
+	-- and defer any client events to the first server.tick().
+	R._pendingInitEvents = {}
+	for i = 1, #(rosterEvents or {}) do
+		local ev = rosterEvents[i]
+		if type(ev) == "table" and type(ev.type) == "string" then
+			if string.sub(ev.type, 1, 4) == "srv." then
+				if HS.infra and HS.infra.effects and HS.infra.effects.handleServerEvent then
+					HS.infra.effects.handleServerEvent(st, nil, ev, frameNow)
+				end
+			else
+				R._pendingInitEvents[#R._pendingInitEvents + 1] = ev
+			end
+		end
+	end
+
 	if HS.infra and HS.infra.effects and HS.infra.effects.syncState then
 		HS.infra.effects.syncState(st, nil, frameNow)
 	end
-	if HS.infra and HS.infra.snapshot and HS.infra.snapshot.write then
+	if HS.srv and HS.srv.syncShared then
+		HS.srv.syncShared(st, frameNow)
+	elseif HS.infra and HS.infra.snapshot and HS.infra.snapshot.write then
 		HS.infra.snapshot.write(st, frameNow)
 	end
 
 	server.hs = st
+end
+
+--- @summary Clean up server runtime state, mimic proxies, loadouts, and player overrides on unload.
+--- @return nil
+function R.destroy()
+	R._pendingInitEvents = {}
+	local st = HS.app.store and HS.app.store.getServer and HS.app.store.getServer() or server.hs
+	if HS.infra and HS.infra.mimic and HS.infra.mimic.reset then
+		HS.infra.mimic.reset()
+	end
+	if HS.infra and HS.infra.superstrength and HS.infra.superstrength.reset then
+		HS.infra.superstrength.reset()
+	end
+	if HS.infra and HS.infra.loadout and HS.infra.loadout.reset and type(st) == "table" then
+		HS.infra.loadout.reset(st)
+	end
+	if HS.infra and HS.infra.effects and HS.infra.effects.cleanup then
+		HS.infra.effects.cleanup(st)
+	end
 end
 
 --- @summary Run one server-side tick: sync roster, process commands, and advance game state.
@@ -431,20 +520,33 @@ function R.tick(dt)
 
 	local frameNow = now()
 
-	-- During setup, sync host's settings directly from registry so clients
-	-- see changes in real time (e.g. maxTeamDiff). The host IS the server.
+	-- While waiting in setup, sync host's pre-game drawer settings from registry so clients
+	-- see changes in real time (e.g. maxTeamDiff). Once START_MATCH locks settings (countdown/locked),
+	-- stop overwriting st.settings. Preserve server-authoritative loadout and abilitiesConfig.
 	if tostring(st.phase or "") == HS.const.PHASE_SETUP
+		and tostring(st.setupState or "waiting") == "waiting"
 		and HS.settings and HS.settings.readHostStartPayload
 		and HS.settings.normalize
 	then
-		st.settings = HS.settings.normalize(
-			HS.settings.readHostStartPayload(HS.persist),
-			st.settings
-		)
+		local prevLoadout = st.settings and st.settings.loadout
+		local prevAbilities = st.settings and st.settings.abilitiesConfig
+		local drawerPayload = HS.settings.readHostStartPayload(HS.persist)
+		if type(prevLoadout) == "table" then
+			drawerPayload.loadout = prevLoadout
+		end
+		if type(prevAbilities) == "table" then
+			drawerPayload.abilitiesConfig = prevAbilities
+		end
+		st.settings = HS.settings.normalize(drawerPayload, st.settings)
 	end
 
 	local prevState = HS.domain.model.clone(st)
 	local events = {}
+
+	if type(R._pendingInitEvents) == "table" and #R._pendingInitEvents > 0 then
+		appendAll(events, R._pendingInitEvents)
+		R._pendingInitEvents = {}
+	end
 
 	local rosterEvents
 	st, rosterEvents = syncRoster(st, frameNow)
@@ -542,11 +644,27 @@ function R.tick(dt)
 	if HS.infra and HS.infra.loadout and HS.infra.loadout.tick then
 		HS.infra.loadout.tick(st)
 	end
+	if HS.infra and HS.infra.superstrength and HS.infra.superstrength.tick then
+		HS.infra.superstrength.tick(st, frameNow)
+	end
 
 	HS.app.store.setServer(st)
 	server.hs = st
 
-	if HS.infra and HS.infra.snapshot and HS.infra.snapshot.write then
+	if HS.srv and HS.srv.syncShared then
+		HS.srv.syncShared(st, frameNow)
+	elseif HS.infra and HS.infra.snapshot and HS.infra.snapshot.write then
 		HS.infra.snapshot.write(st, frameNow)
+	end
+end
+
+--- @summary Run one fixed-step physics update for continuous server-side constraints.
+--- @param dt number Physics substep delta time
+--- @return nil
+function R.update(dt)
+	local st = HS.app.store and HS.app.store.getServer and HS.app.store.getServer() or nil
+	if type(st) ~= "table" then return end
+	if HS.infra and HS.infra.superstrength and HS.infra.superstrength.update then
+		HS.infra.superstrength.update(st, tonumber(dt) or 0)
 	end
 end

@@ -193,8 +193,10 @@ function Sel.matchVm(ctx, sh)
 	vm.settings = (sh and sh.settings) or {}
 	vm.uiHints = (sh and sh.uiHints) or {}
 	vm.teamOf = players and players.teamOf or nil
+	vm.baseTeamOf = players and players.baseTeamOf or nil
 	vm.outOf = players and players.outOf or nil
 	vm.readyOf = players and players.readyOf or nil
+	vm.statsOf = players and players.statsOf or nil
 
 	local abilities = ensureTable(vm, "abilities")
 	local defs = (HS.abilities and HS.abilities.list and HS.abilities.list()) or {}

@@ -23,13 +23,28 @@ local function clamp(v, a, b)
 	return n
 end
 
+--- @param params table|nil Optional localization parameters
+--- @return table|nil Copy of params with any `hs.*` string values localized
+local function localizeParams(params)
+	if type(params) ~= "table" then return nil end
+	local out = {}
+	for k, v in pairs(params) do
+		if type(v) == "string" and string.sub(v, 1, 3) == "hs." then
+			out[k] = HS.t(v)
+		else
+			out[k] = v
+		end
+	end
+	return out
+end
+
 --- @param message string|table The raw message, localization key, or message table
 --- @param params table|nil Optional localization parameters
 --- @return string The resolved display text
 local function resolveMessage(message, params)
 	if type(message) == "table" then
 		if message.key ~= nil then
-			return HS.t(tostring(message.key), message.params or params)
+			return HS.t(tostring(message.key), localizeParams(message.params or params))
 		end
 		if message.text ~= nil then
 			return tostring(message.text)
@@ -37,7 +52,7 @@ local function resolveMessage(message, params)
 		return tostring(message)
 	end
 	if type(message) == "string" and string.sub(message, 1, 3) == "hs." then
-		return HS.t(message, params)
+		return HS.t(message, localizeParams(params))
 	end
 	return tostring(message)
 end

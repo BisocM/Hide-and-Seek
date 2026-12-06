@@ -34,7 +34,7 @@ local function copySettings(input)
 end
 
 --- @summary Create a fresh player state with default values.
---- @return table A new player state table with team, ready, out, late, and abilities fields
+--- @return table A new player state table with team, ready, out, late, abilities, and stats fields
 function M.newPlayerState()
 	return {
 		team = 0,
@@ -42,7 +42,15 @@ function M.newPlayerState()
 		ready = false,
 		out = false,
 		late = false,
+		tauntReadyAt = 0,
+		lastAutoTauntAt = 0,
 		abilities = {},
+		stats = {
+			tags = 0,
+			kills = 0,
+			survivals = 0,
+			taunts = 0,
+		},
 	}
 end
 
@@ -109,6 +117,16 @@ function M.ensurePlayer(state, playerId)
 	if type(p.abilities) ~= "table" then
 		p.abilities = {}
 	end
+	if type(p.stats) ~= "table" then
+		p.stats = { tags = 0, kills = 0, survivals = 0, taunts = 0 }
+	else
+		p.stats.tags = tonumber(p.stats.tags) or 0
+		p.stats.kills = tonumber(p.stats.kills) or 0
+		p.stats.survivals = tonumber(p.stats.survivals) or 0
+		p.stats.taunts = tonumber(p.stats.taunts) or 0
+	end
+	p.tauntReadyAt = tonumber(p.tauntReadyAt) or 0
+	p.lastAutoTauntAt = tonumber(p.lastAutoTauntAt) or 0
 	return p
 end
 

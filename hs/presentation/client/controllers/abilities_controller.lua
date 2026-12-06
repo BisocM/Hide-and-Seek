@@ -7,13 +7,15 @@ local C = HS.cli.abilities
 C.impl = C.impl or {}
 C.fx = C.fx or {}
 
-local SIDEBAR_SLOT_COUNT = 5
+local SIDEBAR_SLOT_COUNT = 7
 local SLOT_KEYS = {
 	[1] = "abilityDash",
 	[2] = "abilitySuperjump",
 	[3] = "abilitySlot3",
 	[4] = "abilitySlot4",
 	[5] = "abilitySlot5",
+	[6] = "abilitySlot6",
+	[7] = "abilitySlot7",
 }
 local PRESS_ANIM_SECONDS = 0.16
 local PRESS_ANIM_IN_FRACTION = 0.35
@@ -79,6 +81,29 @@ function C.fx.lightenColor(c)
 	return r, g, b
 end
 
+--- @summary Resolve the RGBA team color for a VFX caster from shared snapshot, with fallback.
+--- @param playerId number|nil The caster player ID
+--- @param fallbackTeam number|nil Fallback team constant if player team is unavailable
+--- @return table The RGBA color table
+function C.fx.casterTeamColor(playerId, fallbackTeam)
+	local pid = tonumber(playerId) or 0
+	local teamId = 0
+	if pid > 0 and HS.select and HS.select.shared then
+		local sh = HS.select.shared()
+		local teamOf = sh and sh.players and sh.players.teamOf or nil
+		if type(teamOf) == "table" then
+			teamId = tonumber(teamOf[pid]) or 0
+		end
+	end
+	if teamId ~= HS.const.TEAM_SEEKERS and teamId ~= HS.const.TEAM_HIDERS then
+		teamId = tonumber(fallbackTeam) or HS.const.TEAM_HIDERS
+	end
+	if HS.engine and HS.engine.teamColor then
+		return HS.engine.teamColor(teamId)
+	end
+	return { 0.85, 0.85, 0.95, 1 }
+end
+
 --- @summary Check if a world position is within VFX rendering range of the local player.
 --- @param pos table The world position to test
 --- @return boolean True if the position is close enough to render VFX
@@ -90,8 +115,7 @@ function C.fx.vfxInRange(pos)
 	local tr = GetPlayerTransform(localId)
 	local localPos = (type(tr) == "table") and tr.pos or nil
 	if type(localPos) ~= "table" then return true end
-	local ok, dist = pcall(HS.util.vecDist, pos, localPos)
-	if not ok then return true end
+	local dist = HS.util.vecDist(pos, localPos)
 	return (tonumber(dist) or 0) <= 120.0
 end
 
@@ -111,54 +135,32 @@ end
 
 --- @param vm table|nil The match view model
 --- @param def table|nil The ability definition
---- @return boolean True if the ability is blocked by global hiderAbilitiesEnabled setting
-local function isBlockedByGlobalSetting(vm, def)
-	if not def or not vm or not vm.settings then return false end
-	local defTeam = tonumber(def.team) or 0
-	if defTeam ~= HS.const.TEAM_HIDERS then return false end
-	return vm.settings.hiderAbilitiesEnabled == false
-end
-
---- @param vm table|nil The match view model
---- @param def table|nil The ability definition
---- @return boolean True if the ability belongs to the local player's team
-local function isAbilityForPlayer(vm, def)
+--- @return boolean True if the ability is currently allowed for the local player
+local function isAbilityAllowed(vm, def)
 	if not def or not vm or not vm.me then return false end
 	local playerTeam = tonumber(vm.me.team) or 0
-	-- Check admin config team override first.
-	local cfg = vm.settings and vm.settings.abilitiesConfig
-	local abCfg = type(cfg) == "table" and type(cfg.perAbility) == "table"
-		and cfg.perAbility[tostring(def.id or "")] or nil
-	if type(abCfg) == "table" and abCfg.team ~= nil then
-		local AC = HS.abilities_config
-		if AC and AC.teamAllowed then
-			return AC.teamAllowed(abCfg.team, playerTeam)
-		end
+	local AC = HS.abilities_config
+	if AC and AC.isAllowedForPlayer then
+		return AC.isAllowedForPlayer(vm.settings, def, playerTeam) == true
 	end
-	-- Fallback to definition team.
-	local defTeam = tonumber(def.team) or 0
-	if defTeam == playerTeam then return true end
-	-- TEAM_BOTH (3) in admin config allows either team, but def.team is always
-	-- a single team constant, so no match means not for this player.
-	return false
+	return (tonumber(def.team) or 0) == playerTeam
 end
 
 --- @param vm table|nil The match view model
---- @param def table|nil The ability definition
---- @return boolean True if the ability is disabled by the admin abilities config
-local function isAbilityAdminDisabled(vm, def)
-	if not def or not vm then return false end
-	local cfg = vm.settings and vm.settings.abilitiesConfig
-	if type(cfg) ~= "table" or type(cfg.perAbility) ~= "table" then return false end
-	local abCfg = cfg.perAbility[tostring(def.id or "")]
-	if type(abCfg) ~= "table" then return false end
-	if abCfg.enabled == false then return true end
-	local AC = HS.abilities_config
-	if AC and AC.teamAllowed and abCfg.team ~= nil then
-		local playerTeam = tonumber(vm.me and vm.me.team) or 0
-		if not AC.teamAllowed(abCfg.team, playerTeam) then return true end
+--- @return table Contiguous array (1..N) of currently enabled abilities for the local player
+local function playerAbilitiesBySlot(vm)
+	local allDefs = (HS.abilities and HS.abilities.list and HS.abilities.list()) or {}
+	local out = {}
+	for i = 1, #allDefs do
+		local def = allDefs[i]
+		if isAbilityAllowed(vm, def) then
+			out[#out + 1] = def
+			if #out >= SIDEBAR_SLOT_COUNT then
+				break
+			end
+		end
 	end
-	return false
+	return out
 end
 
 --- @param vm table|nil The match view model
@@ -275,6 +277,7 @@ local function clearPredictedArmed(abilityId)
 	end
 end
 
+#include "abilities/vfx_helpers.lua"
 #include "abilities/mimic_controller.lua"
 
 local mimicAbilityId = C._mimic.mimicAbilityId
@@ -293,7 +296,10 @@ function C.init()
 	C._emitterPool = C._emitterPool or {}
 	C._pressAnims = C._pressAnims or {}
 	C._predictedArmedUntil = C._predictedArmedUntil or {}
-	C._mimicCamera = { active = false, prevThirdPersonKnown = false, prevThirdPerson = false }
+	C._mimicCamera = { active = false }
+	if C.fx and C.fx.reset then
+		C.fx.reset()
+	end
 	ensureMimicSelection()
 end
 
@@ -363,11 +369,7 @@ local function tickEmitters(dt, ctx)
 			local impl = C.impl[id]
 			local fn = impl and impl.tickFx
 			if type(fn) == "function" then
-				local ok = pcall(fn, em, dt, now, C.fx, ctx)
-				if not ok then
-					releaseEmitter(em)
-					table.remove(list, i)
-				end
+				fn(em, dt, now, C.fx, ctx)
 			end
 		end
 	end
@@ -385,21 +387,16 @@ local function flushVfxQueue()
 		if id ~= "" and type(pos) == "table" then
 			local impl = C.impl[id]
 			if impl then
-				local inRange = true
-				local okRange, res = pcall(C.fx.vfxInRange, pos)
-				if okRange then
-					inRange = res == true
-				end
-				if inRange then
+				if C.fx.vfxInRange(pos) == true then
 					local fn = impl.vfx
 					if type(fn) == "function" then
-						pcall(fn, it, C.fx)
+						fn(it, C.fx)
 					end
 
 					local startFx = impl.startFx
 					if type(startFx) == "function" then
-						local okStart, em = pcall(startFx, it, C.fx, allocEmitter)
-						if okStart and type(em) == "table" then
+						local em = startFx(it, C.fx, allocEmitter)
+						if type(em) == "table" then
 							addEmitter(em)
 						end
 					end
@@ -419,6 +416,9 @@ function C.tick(_dt, _ctx, vm)
 	flushVfxQueue()
 	tickEmitters(_dt, _ctx)
 	local now = tonumber(vm and vm.now) or HS.engine.now()
+	if C.fx and C.fx.tickLights then
+		C.fx.tickLights()
+	end
 	updateMimicCamera(vm, now)
 
 	if not vm or not vm.ready then
@@ -433,11 +433,20 @@ function C.tick(_dt, _ctx, vm)
 		clearMimicSelection()
 		return
 	end
+	if vm.phase == HS.const.PHASE_HIDING and vm.me.team == HS.const.TEAM_SEEKERS then
+		clearMimicSelection()
+		return
+	end
+	if HS.cli and HS.cli.admin_menu and HS.cli.admin_menu.isOpen and HS.cli.admin_menu.isOpen() then
+		return
+	end
 
 	local mimicId = mimicAbilityId()
+	local bySlot = playerAbilitiesBySlot(vm)
 
-	for _, def in ipairs(HS.abilities.list()) do
-		if isAbilityForPlayer(vm, def) and not isAbilityAdminDisabled(vm, def) and not isBlockedByGlobalSetting(vm, def) then
+	for slot = 1, #bySlot do
+		local def = bySlot[slot]
+		if def and isAbilityAllowed(vm, def) then
 			local st = abilityVm(vm, def) or {}
 			local readyAt = tonumber(st.readyAt) or 0
 			local serverArmedUntil = tonumber(st.armedUntil) or 0
@@ -445,12 +454,12 @@ function C.tick(_dt, _ctx, vm)
 			local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
 			local cd = HS.abilities.cooldownLeft(now, readyAt)
 			local armed = HS.abilities.isArmed(now, armedUntil)
-			local keyName = abilityInputKey(def)
+			local keyName = abilityInputKey(def, slot)
 			local sentUseThisTick = false
 
 			local handledByMimic = false
 			if tostring(def and def.id or "") == mimicId then
-				handledByMimic = handleMimicAbilityInput(vm, def, cd, armed, now)
+				handledByMimic = handleMimicAbilityInput(vm, def, cd, armed, now, keyName)
 			end
 
 			if handledByMimic ~= true then
@@ -549,28 +558,6 @@ local function abilityKeyText(def, slot)
 	return string.upper(key)
 end
 
---- @param defs table Array of ability definitions
---- @param slotCount number The total number of sidebar slots
---- @return table Map of slot index to ability definition
-local function slotAbilityMap(defs, slotCount)
-	local out = {}
-	local nextAuto = 1
-	for i = 1, #defs do
-		local def = defs[i]
-		local slot = math.floor(tonumber(def and (def.slot or (def.ui and def.ui.slot))) or 0)
-		if slot < 1 or slot > slotCount or out[slot] ~= nil then
-			while nextAuto <= slotCount and out[nextAuto] ~= nil do
-				nextAuto = nextAuto + 1
-			end
-			slot = nextAuto
-		end
-		if slot >= 1 and slot <= slotCount then
-			out[slot] = def
-		end
-	end
-	return out
-end
-
 --- @param label string The key label text
 --- @param keySize number The keycap size in pixels
 --- @param teamColor table|nil The team color RGBA table
@@ -607,101 +594,81 @@ function C.draw(_ctx, vm)
 	if not isLocalActivePlayer(vm) then return end
 
 	local now = tonumber(vm.now) or HS.engine.now()
+	if C.fx and C.fx.drawScreenOverlays then
+		C.fx.drawScreenOverlays(vm, now)
+	end
 	local localTeam = tonumber(vm.me and vm.me.team) or 0
 	local teamC = HS.engine.teamColor(localTeam)
 	local tr = tonumber(teamC and teamC[1]) or 0.85
 	local tg = tonumber(teamC and teamC[2]) or 0.85
 	local tb = tonumber(teamC and teamC[3]) or 0.95
 
-	local slotCount = SIDEBAR_SLOT_COUNT
-	local margin = 24
-	local size = 78
-	local gap = 10
-	local radius = 9
-	local keySize = 26
-	local keyProtrusion = keySize * 0.60
+	local bySlot = playerAbilitiesBySlot(vm)
+	local slotCount = #bySlot
 
-	UiPush()
-	UiAlign("left top")
-	local allDefs = HS.abilities.list()
-	local defs = {}
-	for i = 1, #allDefs do
-		if isAbilityForPlayer(vm, allDefs[i]) then
-			defs[#defs + 1] = allDefs[i]
+	if slotCount > 0 then
+		local margin = 24
+		local gap = (slotCount > 5) and 8 or 10
+		local size = (slotCount > 5) and 68 or 78
+		local maxAvailH = math.max(200, UiHeight() - margin * 2 - 120)
+		local rawTotalH = slotCount * size + (slotCount - 1) * gap
+		if rawTotalH > maxAvailH then
+			size = math.max(46, math.floor((maxAvailH - (slotCount - 1) * gap) / slotCount))
 		end
-	end
-	local bySlot = slotAbilityMap(defs, slotCount)
-	local totalHeight = slotCount * size + (slotCount - 1) * gap
-	local x = UiWidth() - margin - size
-	local y = UiHeight() * 0.5 - totalHeight * 0.5
-	local minX = margin + keyProtrusion
-	x = math.max(minX, x)
-
-	local minY = margin
-	local maxY = UiHeight() - margin - totalHeight
-	if maxY < minY then
-		y = minY
-	else
-		y = clamp(y, minY, maxY)
-	end
-	UiTranslate(x, y)
-
-	for slot = 1, slotCount do
-		local def = bySlot[slot]
-		local hasAbility = def ~= nil
-		local adminDisabled = hasAbility and (isAbilityAdminDisabled(vm, def) or isBlockedByGlobalSetting(vm, def)) or false
-
-		local st = def and (abilityVm(vm, def) or {}) or nil
-		local readyAt = tonumber(st and st.readyAt) or 0
-		local serverArmedUntil = tonumber(st and st.armedUntil) or 0
-		local predictedArmedUntil = def and getPredictedArmedUntil(def.id, now) or 0
-		local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
-		local cdLeft = (hasAbility and not adminDisabled) and HS.abilities.cooldownLeft(now, readyAt) or 0
-		local abCfg = hasAbility and vm.settings and vm.settings.abilitiesConfig
-			and type(vm.settings.abilitiesConfig.perAbility) == "table"
-			and vm.settings.abilitiesConfig.perAbility[def.id] or nil
-		local cdTotal = clamp(tonumber(abCfg and abCfg.cooldownSeconds) or (def and def.cooldownSeconds) or 1, 0.1, 999)
-		local armed = (hasAbility and not adminDisabled) and HS.abilities.isArmed(now, armedUntil) or false
-		local pressAmount = (hasAbility and not adminDisabled) and pressAnimAmount(def.id, now) or 0
-
-		local alpha = 0.72
-		if hasAbility then
-			if adminDisabled then
-				alpha = 0.28
-			elseif cdLeft > 0 then
-				alpha = 0.78
-			else
-				alpha = 1.0
-			end
-		end
-		local keyText = abilityKeyText(def, slot)
+		local radius = 9
+		local keySize = (size >= 68) and 26 or 22
+		local keyProtrusion = keySize * 0.60
 
 		UiPush()
 		UiAlign("left top")
+		local totalHeight = slotCount * size + (slotCount - 1) * gap
+		local x = UiWidth() - margin - size
+		local y = UiHeight() * 0.5 - totalHeight * 0.5
+		local minX = margin + keyProtrusion
+		x = math.max(minX, x)
 
-		-- Slot background
-		UiColor(0, 0, 0, 0.34 * alpha)
-		UiRoundedRect(size, size, radius)
-
-		if adminDisabled then
-			-- Red-tinted background for disabled abilities
-			UiColor(0.9, 0.2, 0.2, 0.08)
-			UiRoundedRect(size, size, radius)
-			UiColor(0.6, 0.2, 0.2, 0.35)
-			UiRoundedRectOutline(size, size, radius, 3)
+		local minY = margin
+		local maxY = UiHeight() - margin - totalHeight
+		if maxY < minY then
+			y = minY
 		else
-			UiColor(tr, tg, tb, (hasAbility and 0.18 or 0.10) * alpha)
+			y = clamp(y, minY, maxY)
+		end
+		UiTranslate(x, y)
+
+		for slot = 1, slotCount do
+			local def = bySlot[slot]
+			local st = abilityVm(vm, def) or {}
+			local readyAt = tonumber(st.readyAt) or 0
+			local serverArmedUntil = tonumber(st.armedUntil) or 0
+			local predictedArmedUntil = getPredictedArmedUntil(def.id, now)
+			local armedUntil = math.max(serverArmedUntil, predictedArmedUntil)
+			local cdLeft = HS.abilities.cooldownLeft(now, readyAt)
+			local AC = HS.abilities_config
+			local rawCd = (AC and AC.cooldownFor and AC.cooldownFor(vm.settings, def)) or def.cooldownSeconds or 1
+			local cdTotal = clamp(rawCd, 0.1, 999)
+			local armed = HS.abilities.isArmed(now, armedUntil)
+			local pressAmount = pressAnimAmount(def.id, now)
+			local alpha = (cdLeft > 0) and 0.78 or 1.0
+			local keyText = abilityKeyText(def, slot)
+
+			UiPush()
+			UiAlign("left top")
+
+			-- Slot background
+			UiColor(0, 0, 0, 0.34 * alpha)
 			UiRoundedRect(size, size, radius)
-			UiColor(tr, tg, tb, (hasAbility and 0.55 or 0.30) * alpha)
+			UiColor(tr, tg, tb, 0.18 * alpha)
+			UiRoundedRect(size, size, radius)
+			UiColor(tr, tg, tb, 0.55 * alpha)
 			UiRoundedRectOutline(size, size, radius, 3)
-		end
 
-		if armed then
-			UiColor(COLOR_YELLOW[1], COLOR_YELLOW[2], COLOR_YELLOW[3], 0.72)
-			UiRoundedRectOutline(size, size, radius, 3)
-		end
+			if armed then
+				local armPulse = 0.62 + 0.34 * (0.5 + 0.5 * math.sin(now * 8.0))
+				UiColor(COLOR_YELLOW[1], COLOR_YELLOW[2], COLOR_YELLOW[3], armPulse)
+				UiRoundedRectOutline(size, size, radius, 3)
+			end
 
-		if hasAbility then
 			-- Ability icon
 			UiPush()
 			UiTranslate(size * 0.5, size * (0.5 + 0.03 * pressAmount))
@@ -713,20 +680,7 @@ function C.draw(_ctx, vm)
 				UiRoundedRect(size, size, radius)
 			end
 
-			if adminDisabled then
-				-- Dark overlay + diagonal strike-through lines
-				UiColor(0, 0, 0, 0.45)
-				UiRoundedRect(size, size, radius)
-
-				UiPush()
-				UiTranslate(size * 0.5, size * 0.5)
-				UiAlign("center middle")
-				UiColor(0.9, 0.25, 0.25, 0.75)
-				UiFont(FONT_BOLD, FONT_SIZE_30)
-				UiTextShadow(0, 0, 0, 0.75, 2.0, 0.75)
-				UiText("X")
-				UiPop()
-			elseif cdLeft > 0 then
+			if cdLeft > 0 then
 				local p = clamp(cdLeft / cdTotal, 0, 1)
 				if p > 0 then
 					local h = size * p
@@ -749,18 +703,18 @@ function C.draw(_ctx, vm)
 				UiText(tostring(math.ceil(cdLeft)))
 				UiPop()
 			end
+
+			UiPush()
+			UiTranslate(-keyProtrusion, size * 0.5)
+			drawSidebarKeycap(keyText, keySize, teamC, 1.0)
+			UiPop()
+
+			UiPop()
+			UiTranslate(0, size + gap)
 		end
 
-		UiPush()
-		UiTranslate(-keyProtrusion, size * 0.5)
-		drawSidebarKeycap(keyText, keySize, teamC, (hasAbility and not adminDisabled) and 1.0 or 0.35)
 		UiPop()
-
-		UiPop()
-		UiTranslate(0, size + gap)
 	end
-
-	UiPop()
 
 	local sel = C._mimicSelection
 	if type(sel) == "table" and sel.active == true then
@@ -812,4 +766,7 @@ end
 #include "abilities/super_jump.lua"
 #include "abilities/mimic_prop.lua"
 #include "abilities/invisibility.lua"
+#include "abilities/smoke_bomb.lua"
 #include "abilities/radar.lua"
+#include "abilities/footprint_trail.lua"
+#include "abilities/combat_vfx.lua"

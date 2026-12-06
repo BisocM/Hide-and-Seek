@@ -8,7 +8,7 @@ HS.cli.pregame = HS.cli.pregame or {}
 --- @param _vm table The match view model (unused)
 --- @return nil
 function HS.cli.pregame.draw(dt, _ctx, _vm)
-	local teamState = (shared and shared._teamState and shared._teamState.state) or _WAITING
+	local teamState = (client and client._teamUiState and client._teamUiState.state) or _WAITING
 	local showTeamSelect = teamState ~= _DONE
 	local setupLocked = teamState >= (_COUNTDOWN or 2)
 

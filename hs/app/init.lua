@@ -42,6 +42,23 @@ function HS.app.server.tick(dt)
 	end
 end
 
+--- @summary Run one fixed-step server physics update.
+--- @param dt number Physics substep delta time
+--- @return nil
+function HS.app.server.update(dt)
+	if HS.app.serverRuntime and HS.app.serverRuntime.update then
+		HS.app.serverRuntime.update(dt)
+	end
+end
+
+--- @summary Clean up server-side application state on gamemode unload.
+--- @return nil
+function HS.app.server.destroy()
+	if HS.app.serverRuntime and HS.app.serverRuntime.destroy then
+		HS.app.serverRuntime.destroy()
+	end
+end
+
 --- @summary Initialize the client-side application and presentation layers.
 --- @return nil
 function HS.app.client.init()
@@ -73,5 +90,16 @@ function HS.app.client.draw()
 	local ctx = HS.ctx and HS.ctx.get and HS.ctx.get() or nil
 	if HS.presentation and HS.presentation.client and HS.presentation.client.runtime and HS.presentation.client.runtime.draw then
 		HS.presentation.client.runtime.draw(ctx)
+	end
+end
+
+--- @summary Clean up client-side application and presentation overrides on gamemode unload.
+--- @return nil
+function HS.app.client.destroy()
+	if HS.presentation and HS.presentation.client and HS.presentation.client.runtime and HS.presentation.client.runtime.destroy then
+		HS.presentation.client.runtime.destroy()
+	end
+	if HS.app.clientRuntime and HS.app.clientRuntime.destroy then
+		HS.app.clientRuntime.destroy()
 	end
 end
